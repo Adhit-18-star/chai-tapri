@@ -24,7 +24,7 @@ button:disabled{opacity:.5;cursor:default}
 input{font:600 15px Mukta,sans-serif;background:var(--card);color:var(--ink);border:2px solid #3a3e68;border-radius:10px;padding:6px 8px;max-width:170px}
 #snd{padding:6px 10px}
 .duel{display:grid;grid-template-columns:1fr 1fr;gap:6px}.tag{font:600 13px Mukta;min-height:36px}
-.match #create,.match #invite,.match #boardBox,.match #goals,.match #shop,.match #reset,.match h2,.match .tools,.match #profile,.match #account{display:none}
+.match #find,.match #create,.match #invite,.match #boardBox,.match #goals,.match #shop,.match #reset,.match h2,.match .tools,.match #profile,.match #account{display:none}
 #avs{display:flex;flex-wrap:wrap;gap:6px}#avs button{font-size:24px;text-align:center}#avs small{font-size:11px}
 #reset{margin-top:20px;font-size:13px}
 </style>
@@ -214,7 +214,13 @@ build();panel();drawAvatars();size();requestAnimationFrame(loop);
 <div id="social" style="max-width:640px;margin:0 auto;padding:0 16px">
   <h2>Play with friends</h2>
   <p id="soc" style="color:var(--mint);margin:0 0 8px" role="status"></p>
-  <div class="grid"><button id="create" type="button" class="can">⚔️ Challenge a friend<small>Entry 20 coins · win 50</small></button><button id="invite" type="button">💌 Invite friends<small>+20 coins when they join</small></button><button id="rematch" type="button" hidden>🔁 Rematch</button><button id="leave" type="button" hidden>Leave challenge</button></div>
+  <div id="find">
+    <div id="nameBox" hidden><p style="margin:0 0 6px">Pick a username so friends can find you.</p><input id="uname" maxlength="15" placeholder="username" aria-label="Choose a username" autocapitalize="none"> <button id="saveName" type="button" class="can">Save username</button></div>
+    <div id="searchBox" hidden><p id="mine" style="margin:0 0 6px"></p><input id="q" maxlength="15" placeholder="Search username" aria-label="Search username" autocapitalize="none"> <button id="search" type="button">Search</button><div id="found"></div></div>
+    <div id="inbox"></div>
+    <p id="code" hidden style="font:800 26px 'Baloo 2';color:var(--gold);margin:8px 0"></p>
+  </div>
+  <div class="grid"><button id="invite" type="button">💌 Invite friends<small>+20 coins when they join</small></button><button id="rematch" type="button" hidden>🔁 Rematch</button><button id="leave" type="button" hidden>Leave challenge</button></div>
   <input id="link" readonly hidden aria-label="Link to share" style="max-width:none;width:100%;box-sizing:border-box;margin-top:8px">
   <div id="boardBox"><h2>This week among friends</h2><div id="board">Log in to see the leaderboard.</div></div>
 </div>
@@ -331,6 +337,7 @@ async function showBoard() {
 }
 async function welcome(user, isNew) {
   try {
+    showFind(); listen(user);
     const today = new Date().toDateString();
     if (S.bonus !== today) { S.bonus = today; S.coins += 20; soc('Daily reward: +20 coins.'); }
     if (isNew && invitedBy && invitedBy !== user.uid) { await D.setDoc(D.doc(db, 'invites', user.uid), { by: invitedBy, claimed: false }); addFriend(invitedBy); }
@@ -342,17 +349,83 @@ async function welcome(user, isNew) {
   } catch (e) { soc('Friend features could not load. Check the database rules.'); }
 }
 const card = () => ({ uid: me().uid, name: S.player, av: S.av });
-let room = null;
-async function create(rematchOf) {
+let room = null, pending = null, stopInbox = null, requests = [];
+const valid = n => /^[a-z0-9_]{3,15}$/.test(n);
+function showFind() {
+  const on = !!ref;
+  $('nameBox').hidden = !on || !!S.uname; $('searchBox').hidden = !on || !S.uname;
+  $('mine').textContent = S.uname ? 'Your username: @' + S.uname : '';
+  if (!on) { $('found').textContent = ''; $('inbox').textContent = ''; }
+}
+$('saveName').onclick = async () => {
+  const name = $('uname').value.trim().toLowerCase();
+  if (!ref) return;
+  if (!valid(name)) return soc('Use 3 to 15 letters, numbers or _.');
+  try {
+    const r = D.doc(db, 'usernames', name), old = await D.getDoc(r);
+    if (old.exists() && old.data().uid !== me().uid) return soc('That username is taken. Try another.');
+    await D.setDoc(r, { uid: me().uid, name, av: S.av });
+    S.uname = name; save(); push(); showFind(); soc('Username saved.');
+  } catch (e) { soc('Could not save that username. Try another.'); }
+};
+$('search').onclick = async () => {
+  const q = $('q').value.trim().toLowerCase(), box = $('found');
+  if (q.length < 2) return soc('Type at least 2 characters.');
+  try {
+    const got = await D.getDocs(D.query(D.collection(db, 'usernames'), D.where('name', '>=', q), D.where('name', '<=', q + '\uf8ff'), D.limit(8)));
+    const people = got.docs.map(d => d.data()).filter(p => p.uid !== me().uid);
+    box.textContent = people.length ? '' : 'No player found.';
+    people.forEach(p => {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = p.av + ' @' + p.name + ' · Challenge (20 coins)';
+      b.onclick = () => { box.textContent = ''; create(null, p).catch(() => soc('Could not send the challenge. Check the database rules.')); };
+      box.append(b);
+    });
+  } catch (e) { soc('Search did not work. Check the database rules.'); }
+};
+function showInbox() {
+  const box = $('inbox'), live = requests.filter(d => Date.now() - d.data().at < 300000), key = live.map(d => d.id + d.data().at).join();
+  if (box.dataset.key === key) return;
+  box.dataset.key = key; box.textContent = '';
+  live.forEach(d => {
+    const data = d.data(), row = document.createElement('div'), label = document.createElement('p'), input = document.createElement('input'), yes = document.createElement('button'), no = document.createElement('button');
+    label.textContent = '⚔️ ' + data.av + ' @' + data.name + ' challenged you! Enter their code.';
+    input.inputMode = 'numeric'; input.maxLength = 6; input.placeholder = '6-digit code'; input.setAttribute('aria-label', 'Challenge code');
+    yes.type = no.type = 'button'; yes.textContent = 'Accept'; yes.className = 'can'; no.textContent = 'Decline';
+    yes.onclick = async () => {
+      try {
+        const code = input.value.trim(), snap = code.length === 6 && await D.getDoc(D.doc(db, 'rooms', code));
+        if (!snap || !snap.exists() || snap.data().host.uid !== data.from) return soc('Wrong code. Ask your friend for it.');
+        await join(code);
+        if (room) await D.deleteDoc(d.ref);
+      } catch (e) { soc('Could not join. Check the database rules.'); }
+    };
+    no.onclick = () => D.deleteDoc(d.ref).catch(() => {});
+    row.append(label, input, ' ', yes, ' ', no); box.append(row);
+  });
+}
+function listen(user) {
+  if (stopInbox) stopInbox();
+  requests = []; $('inbox').dataset.key = '';
+  stopInbox = D.onSnapshot(D.query(D.collection(db, 'inbox'), D.where('to', '==', user.uid)), got => {
+    const before = requests.length; requests = got.docs; showInbox();
+    if (requests.length > before) sfx.coin();
+  }, () => soc('Challenges cannot be received. Check the database rules.'));
+}
+setInterval(showInbox, 5000);
+async function create(rematchOf, target) {
   if (needLogin() || match) return;
   if (S.coins < 20) return soc('You need 20 coins. Come back tomorrow or finish daily goals.');
   quit();
-  const code = Math.random().toString(36).slice(2, 8).toUpperCase(), r = D.doc(db, 'rooms', code);
-  await D.setDoc(r, { host: card(), guest: null, h: null, g: null, next: null });
+  const code = String(Math.floor(100000 + Math.random() * 900000)), r = D.doc(db, 'rooms', code);
+  await D.setDoc(r, { host: card(), guest: null, h: null, g: null, next: null, to: target ? target.uid : null });
   if (rematchOf) await D.updateDoc(rematchOf, { next: code });
   open(r, code, 'h');
-  if (!rematchOf) share('room=' + code, 'Send this to your friend and keep this page open.');
-  else soc('Waiting for your friend to accept the rematch…');
+  if (target) {
+    pending = D.doc(db, 'inbox', target.uid + '_' + me().uid);
+    await D.setDoc(pending, { to: target.uid, from: me().uid, name: S.uname, av: S.av, at: Date.now() });
+    $('code').textContent = 'Code: ' + code; $('code').hidden = false;
+    soc('Challenge sent to @' + target.name + '. Tell them this code and stay on this page.');
+  } else soc('Waiting for your friend to accept the rematch…');
 }
 async function join(code) {
   const r = D.doc(db, 'rooms', code), snap = await D.getDoc(r);
@@ -360,6 +433,7 @@ async function join(code) {
   const data = snap.data();
   if (data.host.uid === me().uid) return soc('That is your own link. Send it to a friend.');
   if (data.guest) return soc('That challenge already has two players.');
+  if (data.to && data.to !== me().uid) return soc('That code is for another player.');
   if (S.coins < 20) return soc('You need 20 coins to join.');
   quit();
   await D.updateDoc(r, { guest: card() });
@@ -377,7 +451,8 @@ function open(r, code, side) {
   }, () => soc('Lost the connection to the challenge.'));
 }
 function begin() {
-  room.started = true;
+  room.started = true; $('code').hidden = true;
+  if (pending) { D.deleteDoc(pending).catch(() => {}); pending = null; }
   const them = room.data[room.side === 'h' ? 'guest' : 'host'], home = S;
   let seed = [...room.code].reduce((n, c) => n * 31 + c.charCodeAt(0) >>> 0, 7);
   rnd = () => (seed = seed * 1664525 + 1013904223 >>> 0) / 4294967296;
@@ -424,7 +499,8 @@ function end() {
 function quit() {
   if (match) end();
   if (room) { room.stop(); room = null; }
-  $('rematch').hidden = true; $('leave').hidden = true; $('link').hidden = true;
+  $('rematch').hidden = true; $('leave').hidden = true; $('link').hidden = true; $('code').hidden = true;
+  if (pending) { D.deleteDoc(pending).catch(() => {}); pending = null; }
 }
 function drawOpponent() {
   if (match) {
@@ -441,7 +517,6 @@ function drawOpponent() {
   }
 }
 setInterval(drawOpponent, 250);
-$('create').onclick = () => create().catch(() => soc('Could not create the challenge. Check the database rules.'));
 $('invite').onclick = () => { if (!needLogin()) share('ref=' + me().uid, 'Send this to friends.'); };
 $('leave').onclick = () => { quit(); soc('You left the challenge.'); };
 $('rematch').onclick = () => { const next = room && room.next, old = room && room.r; (next ? join(next) : create(old)).catch(() => soc('Rematch did not work.')); };
@@ -452,7 +527,7 @@ U.onAuthStateChanged(auth, async user => {
   $('acct').textContent = user ? 'Log out' : 'Log in';
   $('auth').hidden = !!user;
   $('pass').value = '';
-  if (!user) { quit(); $('board').textContent = 'Log in to see the leaderboard.'; who.textContent = 'Playing as guest. Log in to save online.'; mode(false); return; }
+  if (!user) { quit(); if (stopInbox) { stopInbox(); stopInbox = null; } requests = []; showFind(); $('board').textContent = 'Log in to see the leaderboard.'; who.textContent = 'Playing as guest. Log in to save online.'; mode(false); return; }
   try {
     const r = D.doc(db, 'players', user.uid), snap = await D.getDoc(r);
     const otherPlayer = get() && get() !== user.uid;
