@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>body{margin:0}</style></head><body>
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>body{margin:0}[hidden]{display:none!important}</style></head><body>
 <title>Tapri Tycoon</title>
 <meta name="claude:search" content="A street food tycoon game. Serve chai and snacks to waiting customers, earn game rupees, and buy items in a market to grow a roadside tapri into a big shop. Warm evening street art.">
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -23,15 +23,20 @@ button:disabled{opacity:.5;cursor:default}
 .tools{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;margin:8px 0}
 input{font:600 15px Mukta,sans-serif;background:var(--card);color:var(--ink);border:2px solid #3a3e68;border-radius:10px;padding:6px 8px;max-width:170px}
 #snd{padding:6px 10px}
+.duel{display:grid;grid-template-columns:1fr 1fr;gap:6px}.tag{font:600 13px Mukta;min-height:36px}
+.match #create,.match #invite,.match #boardBox,.match #goals,.match #shop,.match #reset,.match h2,.match .tools,.match #profile,.match #account{display:none}
+#avs{display:flex;flex-wrap:wrap;gap:6px}#avs button{font-size:24px;text-align:center}#avs small{font-size:11px}
 #reset{margin-top:20px;font-size:13px}
 </style>
 <main>
 <header><h1>Tapri Tycoon</h1><div id="money"></div></header>
 <div id="stat" style="color:var(--mute)"></div>
 <div class="tools"><label>Stall name <input id="nm" maxlength="16" autocomplete="off"></label><button id="snd" type="button">🔊 Sound on</button></div>
-<canvas id="c" aria-label="Your shop and waiting customers"></canvas>
-<div id="msg" role="status">Tap a dish below to make what customers are asking for.</div>
+<div id="versus"><div><div class="tag" id="myTag" hidden></div><canvas id="c" aria-label="Your shop and waiting customers"></canvas></div><div id="opp" hidden><div class="tag" id="oppTag"></div><canvas id="c2" aria-label="Your friend's shop"></canvas></div></div>
+<div id="msg" role="status">Press Start, then tap the dish each customer wants.</div>
+<div id="round" style="margin-bottom:10px"><p id="result"></p><button id="go" type="button" class="can"></button></div>
 <div class="grid" id="menu"></div>
+<div id="profile"><h2>Your avatar · <span id="coins"></span></h2><div id="avs"></div></div>
 <h2>Daily goals</h2>
 <div id="goals"></div>
 <h2>Marketplace</h2>
@@ -43,10 +48,12 @@ const FOOD={chai:['☕','Cutting chai',10,1.5,0],bun:['🍞','Bun maska',25,2.5,
 const LEVELS=[['Roadside tapri',0,2],['Wooden stall',600,3],['Chai café',3000,4],['Big food shop',10000,5]];
 const ITEMS={stove2:['Second stove','Cook 2 at once',200],stove3:['Third stove','Cook 3 at once',1500],kettle:['Brass kettle','Cook 30% faster',450],bench:['Benches','Customers wait longer',300],lights:['Fairy lights','Bigger tips',500],radio:['Old radio','Customers arrive faster',900]};
 const KEY='tapri1';
-const fresh=()=>({money:0,level:0,served:0,own:{}});
+const fresh=()=>({money:0,level:0,served:0,own:{},coins:100,av:'🧑‍🍳',avs:{},friends:[]});
+const AVS=[['🧑‍🍳',0],['👨🏽',0],['👩🏽',0],['🧔🏽',60],['🥷',120],['🤖',180],['🦁',250]];
+let match=null,rnd=Math.random;
 let S=fresh();try{S=Object.assign(S,JSON.parse(localStorage.getItem(KEY))||{})}catch(e){}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
-let guests=[],jobs=[],wait=.5,pops=[],t=0;
+const save=()=>{if(match)return;S.at=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+let paused=false,guests=[],jobs=[],wait=.5,pops=[],t=0;
 const $=id=>document.getElementById(id),say=s=>$('msg').textContent=s;
 const menu=()=>Object.keys(FOOD).filter(k=>k=='chai'||S.own[k]);
 const stoves=()=>S.own.stove3?3:S.own.stove2?2:1;
@@ -54,11 +61,26 @@ const stoves=()=>S.own.stove3?3:S.own.stove2?2:1;
 const GOALS=[['served','Serve 15 customers',15,100],['earned','Earn ₹400 from sales',400,150],['quick','Serve 8 customers quickly',8,120]];
 function today(){const d=new Date().toDateString();if(!S.day||S.day.date!==d)S.day={date:d,served:0,earned:0,quick:0,paid:{}};return S.day}
 function progress(amount,quick){const D=today();D.served++;D.earned+=amount;if(quick)D.quick++;
- let won='';GOALS.forEach(([k,n,need,prize])=>{if(!D.paid[k]&&D[k]>=need){D.paid[k]=1;S.money+=prize;won+=' Goal done: '+n+' (+₹'+prize+').'}});return won}
+ let won='';GOALS.forEach(([k,n,need,prize])=>{if(!D.paid[k]&&D[k]>=need){D.paid[k]=1;S.money+=prize;S.coins+=10;won+=' Goal done: '+n+' (+₹'+prize+', +10 coins).'}});if(won)drawAvatars();return won}
 let ac,mute=false;
 function tone(f,dur,type='sine',delay=0,vol=.12,end){if(mute)return;try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();const o=ac.createOscillator(),g=ac.createGain(),a=ac.currentTime+delay;o.type=type;o.frequency.setValueAtTime(f,a);if(end)o.frequency.exponentialRampToValueAtTime(end,a+dur);g.gain.setValueAtTime(vol,a);g.gain.exponentialRampToValueAtTime(.001,a+dur);o.connect(g).connect(ac.destination);o.start(a);o.stop(a+dur)}catch(e){}}
 const sfx={cook:()=>{tone(320,.12,'triangle',0,.15,180);tone(2400,.18,'sawtooth',.03,.015,1200)},coin:()=>{tone(988,.09,'square',0,.06);tone(1319,.25,'square',.08,.06)},buy:()=>[523,659,784,1047].forEach((f,i)=>tone(f,.2,'triangle',i*.09)),angry:()=>tone(220,.35,'sawtooth',0,.06,110),no:()=>tone(160,.12,'square',0,.05)};
+const TARGET=[150,220,320,450,600,800,1000,1300,1600,2000];
+let running=false,time=90,lives=3,sales=0;
+const day=()=>S.round||1,target=()=>TARGET[day()-1]||2000+(day()-10)*250;
+function panel(msg){$('round').hidden=false;$('result').textContent=msg||'Day '+day()+': earn ₹'+target()+' in 90 seconds. If 3 customers leave, you lose.';$('go').textContent='Start day '+day()}
+function start(){running=true;time=90;lives=3;sales=0;guests=[];jobs=[];wait=.5;$('round').hidden=true;say('Day '+day()+' started!')}
+function finish(win,why){
+ running=false;guests=[];jobs=[];let m;
+ if(win){const done=day();S.round=done+1;sfx.buy();m=done==10?'🏆 YOU WIN! Your tapri is now famous. You can keep playing harder days.':'✅ You won day '+done+'! Spend your money in the marketplace, then start the next day.'}
+ else{sfx.angry();m='❌ You lost: '+why+' You keep your money. Buy an upgrade and try again.'}
+ save();panel(m);say('');if(window.onDayEnd)window.onDayEnd();
+}
+const weekId=()=>Math.floor((Date.now()/864e5+3)/7);
+function week(){if(!S.week||S.week.id!==weekId())S.week={id:weekId(),earn:0,wins:0};return S.week}
+function drawAvatars(){$('coins').textContent='🪙 '+S.coins+' coins';$('avs').innerHTML='';AVS.forEach(([a,c])=>{const own=!c||S.avs[a],b=document.createElement('button');b.type='button';b.innerHTML=a+'<small>'+(S.av==a?'Using':own?'Use':'🪙 '+c)+'</small>';if(S.av==a)b.className='can';b.disabled=!own&&S.coins<c;b.onclick=()=>{if(!own){S.coins-=c;S.avs[a]=1;sfx.buy()}S.av=a;save();drawAvatars()};$('avs').append(b)})}
 function cook(k){
+ if(!running)return say('Press Start first.');
  if(jobs.length>=stoves())return sfx.no(),say('All stoves are busy.');
  if(guests.filter(g=>g.want==k).length<=jobs.filter(j=>j.k==k).length)return sfx.no(),say('Nobody needs another '+FOOD[k][1]+' right now.');
  const d=FOOD[k][3]*(S.own.kettle?.7:1);jobs.push({k,left:d,d});sfx.cook();
@@ -66,8 +88,8 @@ function cook(k){
 function serve(k){
  const i=guests.findIndex(g=>g.want==k);if(i<0)return;
  const g=guests[i],price=FOOD[k][2],tip=Math.round(price*(g.left/g.max)*(S.own.lights?.8:.4));
- sfx.coin();S.money+=price+tip;S.served++;pops.push({x:slot(i),y:175,s:'+₹'+(price+tip),a:1});guests.splice(i,1);
- const won=progress(price+tip,g.left/g.max>.6);say('Served! ₹'+price+' and ₹'+tip+' tip.'+won);save();render();
+ sfx.coin();S.money+=price+tip;sales+=price+tip;S.served++;pops.push({x:slot(i),y:175,s:'+₹'+(price+tip),a:1});guests.splice(i,1);
+ if(!match){const wk=week();wk.earn+=price+tip}const won=match?'':progress(price+tip,g.left/g.max>.6);say('Served! ₹'+price+' and ₹'+tip+' tip.'+won);save();render();
 }
 function buy(id){
  let cost,name;
@@ -89,12 +111,13 @@ function build(){
 function render(){
  const D=today(),h=GOALS.map(([k,n,need,prize])=>'<div style="color:'+(D.paid[k]?'var(--mint)':'var(--ink)')+'">'+(D.paid[k]?'✓ ':'')+n+' · '+Math.min(D[k],need)+'/'+need+' · ₹'+prize+'</div>').join('');
  if($('goals').innerHTML!==h)$('goals').innerHTML=h;
+ if(match){$('money').textContent='₹'+S.money;$('stat').textContent='⚔️ Challenge · ⏱ '+Math.ceil(time)+'s';btns.forEach(b=>{if(b.k){const j=jobs.find(j=>j.k==b.k);b.el.classList.toggle('can',guests.some(g=>g.want==b.k));b.el.querySelector('.bar').style.width=j?100*(1-j.left/j.d)+'%':'0'}});return}
  $('money').textContent='₹'+S.money.toLocaleString('en-IN');
- $('stat').textContent=LEVELS[S.level][0]+' · '+S.served+' served';
+ $('stat').textContent=LEVELS[S.level][0]+' · Day '+day()+(running?' · ⏱ '+Math.ceil(time)+'s · ₹'+sales+'/'+target()+' · '+'❤️'.repeat(Math.max(0,lives)):' · '+S.served+' served');
  btns.forEach(b=>{if(b.k){const j=jobs.find(j=>j.k==b.k);b.el.classList.toggle('can',guests.some(g=>g.want==b.k));b.el.querySelector('.bar').style.width=j?100*(1-j.left/j.d)+'%':'0'}else b.el.disabled=S.money<b.c});
 }
 
-const cv=$('c'),x=cv.getContext('2d'),W=400,H=300;
+const cv=$('c'),W=400,H=300;let x=cv.getContext('2d');
 function size(){const r=Math.min(devicePixelRatio||1,3),w=cv.clientWidth||W;cv.width=w*r;cv.height=w*H/W*r;x.setTransform(cv.width/W,0,0,cv.width/W,0,0)}
 addEventListener('resize',size);
 const slot=i=>45+i*(310/Math.max(1,LEVELS[S.level][2]-1));
@@ -141,6 +164,7 @@ function scene(){
  person(200,135,'#3c7d8c','#b9774f','#181012',true);
  box(l-6,172,w+12,12,'#d9a066',4);box(l,184,w,32,grad(184,216,L>1?'#5d3428':'#7a4f32','#3a241c'));
  for(let a=l+14;a<l+w;a+=18)box(a,188,2,24,'rgba(0,0,0,.25)');
+ dot(200,151,16,'#fff3d6');text(S.av||'🧑‍🍳',200,152,23,'#000');
  // counter items
  box(l-4,173,w+8,2,'rgba(255,255,255,.45)');
  for(let i=0;i<4;i++){const a=l+56+i*11;box(a,163,7,10,'rgba(230,240,255,.55)');box(a+1,166,5,7,'#b9773f')}
@@ -169,18 +193,278 @@ function draw(){
 const pick=a=>a[Math.random()*a.length|0];
 let last=performance.now();
 function loop(now){
- const d=Math.min(.1,(now-last)/1000);last=now;t+=d;wait-=d;
- if(wait<=0&&guests.length<LEVELS[S.level][2]){const max=(S.own.bench?24:18);guests.push({want:pick(menu()),max,left:max,shirt:pick(['#e4572e','#4c6ef5','#2f9e77','#c2559b','#e0a100']),skin:pick(['#c68642','#a86b45','#e0ac7e','#8d5524']),hair:pick(['#1a1110','#3b2417','#777'])});wait=(S.own.radio?1.5:2.8)+Math.random()}
- guests.forEach(g=>g.left-=d);const n=guests.length;guests=guests.filter(g=>g.left>0);if(guests.length<n)sfx.angry(),say('A customer got tired of waiting and left.');
+ const d=Math.min(.1,(now-last)/1000);last=now;if(paused)return requestAnimationFrame(loop);t+=d;
+ if(!running){pops=[];draw();render();return requestAnimationFrame(loop)}
+ time-=d;wait-=d;
+ if(wait<=0&&guests.length<LEVELS[S.level][2]){const max=(S.own.bench?24:18);guests.push({want:menu()[rnd()*menu().length|0],max,left:max,shirt:pick(['#e4572e','#4c6ef5','#2f9e77','#c2559b','#e0a100']),skin:pick(['#c68642','#a86b45','#e0ac7e','#8d5524']),hair:pick(['#1a1110','#3b2417','#777'])});wait=(S.own.radio?1.5:2.8)+rnd()}
+ guests.forEach(g=>g.left-=d);const n=guests.length;guests=guests.filter(g=>g.left>0);if(guests.length<n){lives-=n-guests.length;sfx.angry();say('A customer got tired of waiting and left.')}
  jobs.forEach(j=>j.left-=d);const done=jobs.filter(j=>j.left<=0);jobs=jobs.filter(j=>j.left>0);done.forEach(j=>serve(j.k));
  pops.forEach(p=>{p.y-=d*25;p.a-=d*.8});pops=pops.filter(p=>p.a>0);
+ if(match){match.tick(d)}else if(lives<=0)finish(false,'too many customers left.');else if(time<=0)finish(sales>=target(),'you earned ₹'+sales+' of ₹'+target()+'.');
  draw();render();requestAnimationFrame(loop);
 }
 let armed=false;
-$('reset').onclick=e=>{if(!armed){armed=true;e.target.textContent='Tap again to erase your shop';setTimeout(()=>{armed=false;e.target.textContent='Start over'},3000);return}S=fresh();$('nm').value='Chai Junction';guests=[];jobs=[];armed=false;e.target.textContent='Start over';save();build()};
+$('reset').onclick=e=>{if(!armed){armed=true;e.target.textContent='Tap again to erase your shop';setTimeout(()=>{armed=false;e.target.textContent='Start over'},3000);return}const r=(S.resets||0)+1,keep={coins:S.coins,av:S.av,avs:S.avs,friends:S.friends,bonus:S.bonus,week:S.week,day:S.day};S=Object.assign(fresh(),keep);S.resets=r;$('nm').value='Chai Junction';guests=[];jobs=[];armed=false;e.target.textContent='Start over';running=false;save();build();panel();drawAvatars()};
 $('nm').value=S.name||'Chai Junction';
 $('nm').oninput=e=>{S.name=e.target.value.trim();save()};
 $('snd').onclick=e=>{mute=!mute;e.target.textContent=mute?'🔇 Sound off':'🔊 Sound on';if(!mute)sfx.coin()};
-build();size();requestAnimationFrame(loop);
+$('go').onclick=start;
+build();panel();drawAvatars();size();requestAnimationFrame(loop);
+</script>
+<div id="social" style="max-width:640px;margin:0 auto;padding:0 16px">
+  <h2>Play with friends</h2>
+  <p id="soc" style="color:var(--mint);margin:0 0 8px" role="status"></p>
+  <div class="grid"><button id="create" type="button" class="can">⚔️ Challenge a friend<small>Entry 20 coins · win 50</small></button><button id="invite" type="button">💌 Invite friends<small>+20 coins when they join</small></button><button id="rematch" type="button" hidden>🔁 Rematch</button><button id="leave" type="button" hidden>Leave challenge</button></div>
+  <input id="link" readonly hidden aria-label="Link to share" style="max-width:none;width:100%;box-sizing:border-box;margin-top:8px">
+  <div id="boardBox"><h2>This week among friends</h2><div id="board">Log in to see the leaderboard.</div></div>
+</div>
+<div id="account" hidden style="max-width:640px;margin:0 auto;padding:0 16px 32px">
+  <p id="who" style="color:var(--mute);margin:0 0 6px"></p>
+  <button id="acct" type="button">Log in</button>
+</div>
+<div id="auth" hidden style="position:fixed;inset:0;background:var(--bg);overflow:auto;z-index:30;padding:24px 16px">
+ <form id="form" style="max-width:340px;margin:auto;display:flex;flex-direction:column;gap:10px">
+  <h1 style="text-align:center">☕ Tapri Tycoon</h1>
+  <h2 id="title" style="margin:0">Log in</h2>
+  <input id="pname" placeholder="Your name" autocomplete="nickname" maxlength="20" aria-label="Your name" hidden style="max-width:none">
+  <input id="email" type="email" placeholder="Email" autocomplete="email" aria-label="Email" required style="max-width:none">
+  <input id="pass" type="password" placeholder="Password (6 or more characters)" autocomplete="current-password" aria-label="Password" minlength="6" required style="max-width:none">
+  <button id="submit" type="submit" class="can">Log in</button>
+  <p id="err" role="alert" style="margin:0;color:#ff9b80"></p>
+  <button id="swap" type="button">New here? Create an account</button>
+  <button id="forgot" type="button">Forgot password?</button>
+  <button id="google" type="button">Continue with Google</button>
+  <button id="guest" type="button">Play as guest</button>
+  <small style="color:var(--mute)">We store your email, name and game progress so you can continue on any device.</small>
+ </form>
+</div>
+<script type="module">
+const firebaseConfig = {
+  apiKey: "AIzaSyBb9U__BULmtI5qWZLOKLr_gxAj0NU5UxM",
+  authDomain: "chai-tapri-dc5fd.firebaseapp.com",
+  projectId: "chai-tapri-dc5fd",
+  storageBucket: "chai-tapri-dc5fd.firebasestorage.app",
+  messagingSenderId: "116036033095",
+  appId: "1:116036033095:web:0381fcee5022f3fcc82f62"
+};
+const base = 'https://www.gstatic.com/firebasejs/13.5.1/';
+const [A, U, D] = await Promise.all(['firebase-app.js', 'firebase-auth.js', 'firebase-firestore.js'].map(f => import(base + f)));
+const app = A.initializeApp(firebaseConfig), auth = U.getAuth(app), db = D.getFirestore(app);
+const OWNER = 'tapriOwner', who = $('who'), err = $('err');
+let ref = null, sent = '', signup = false, newName = '';
+const get = () => { try { return localStorage.getItem(OWNER) } catch (e) { return null } };
+const setOwner = id => { try { id ? localStorage.setItem(OWNER, id) : localStorage.removeItem(OWNER) } catch (e) {} };
+const ahead = (a, b) => (a.resets || 0) - (b.resets || 0) || a.served - b.served;
+const use = data => { quit(); S = Object.assign(fresh(), data); running = false; guests = []; jobs = []; $('nm').value = S.name || 'Chai Junction'; save(); build(); panel(); drawAvatars(); };
+async function push() {
+  if (match) return true;
+  const now = JSON.stringify(S);
+  if (!ref || now === sent) return true;
+  try { await D.setDoc(ref, JSON.parse(now)); sent = now; return true; }
+  catch (e) { who.textContent = 'Could not save online. Your progress is still on this device.'; return false; }
+}
+const messages = {
+  'auth/email-already-in-use': 'That email already has an account. Log in instead.',
+  'auth/invalid-credential': 'Wrong email or password.',
+  'auth/invalid-email': 'Check the email address.',
+  'auth/weak-password': 'Use a password with at least 6 characters.',
+  'auth/too-many-requests': 'Too many tries. Wait a little and try again.',
+  'auth/network-request-failed': 'No internet connection.'
+};
+const attempt = async fn => { err.textContent = ''; try { await fn(); } catch (e) { err.textContent = messages[e.code] || 'That did not work. Please try again.'; } };
+function mode(isSignup) {
+  signup = isSignup; err.textContent = '';
+  $('title').textContent = $('submit').textContent = signup ? 'Create account' : 'Log in';
+  $('swap').textContent = signup ? 'Have an account? Log in' : 'New here? Create an account';
+  $('pname').hidden = !signup; $('pname').required = signup; $('forgot').hidden = signup;
+  $('pass').autocomplete = signup ? 'new-password' : 'current-password';
+}
+$('swap').onclick = () => mode(!signup);
+$('guest').onclick = () => { $('auth').hidden = true; };
+$('google').onclick = () => attempt(() => U.signInWithPopup(auth, new U.GoogleAuthProvider()));
+$('forgot').onclick = () => attempt(async () => {
+  const email = $('email').value.trim();
+  if (!email) { err.textContent = 'Type your email above first.'; return; }
+  await U.sendPasswordResetEmail(auth, email);
+  err.textContent = 'If that email has an account, a reset link is on its way. Check spam too.';
+});
+$('form').onsubmit = e => {
+  e.preventDefault();
+  const email = $('email').value.trim(), pass = $('pass').value;
+  attempt(async () => {
+    if (!signup) return U.signInWithEmailAndPassword(auth, email, pass);
+    newName = $('pname').value.trim();
+    const made = await U.createUserWithEmailAndPassword(auth, email, pass);
+    await U.updateProfile(made.user, { displayName: newName });
+  });
+};
+$('acct').onclick = async () => {
+  if (!auth.currentUser) { $('auth').hidden = false; return; }
+  if (!await push()) return;
+  ref = null; use({}); setOwner(null); await U.signOut(auth);
+};
+const params = new URLSearchParams(location.search);
+let invitedBy = params.get('ref'), joinCode = params.get('room');
+const soc = t => { $('soc').textContent = t; };
+const me = () => auth.currentUser;
+const addFriend = id => { if (id && id !== me().uid && !S.friends.includes(id)) S.friends.push(id); };
+const needLogin = () => { if (ref) return false; soc('Log in first to play with friends.'); $('auth').hidden = false; return true; };
+function share(query, message) {
+  const url = location.origin + location.pathname + '?' + query;
+  $('link').value = url; $('link').hidden = false; $('link').select();
+  const copied = () => soc(message + ' Link copied.'), manual = () => soc(message + ' Copy the link below.');
+  navigator.clipboard ? navigator.clipboard.writeText(url).then(copied, manual) : manual();
+}
+async function postScore() {
+  const w = week();
+  await D.setDoc(D.doc(db, 'board', me().uid), { name: S.player, av: S.av, week: w.id, earn: w.earn, wins: w.wins });
+}
+async function showBoard() {
+  if (!ref || match) return;
+  try {
+    await postScore();
+    const rows = (await Promise.all([me().uid, ...S.friends.slice(0, 30)].map(id => D.getDoc(D.doc(db, 'board', id))))).filter(d => d.exists()).map(d => d.data());
+    rows.sort((a, b) => (b.week === weekId() ? b.earn : 0) - (a.week === weekId() ? a.earn : 0));
+    $('board').textContent = '';
+    rows.forEach((r, i) => { const p = document.createElement('div'), now = r.week === weekId(); p.textContent = (i + 1) + '. ' + r.av + ' ' + r.name + ' · ₹' + (now ? r.earn : 0) + ' · ' + (now ? r.wins : 0) + ' wins'; $('board').append(p); });
+  } catch (e) { $('board').textContent = 'Leaderboard is not available right now.'; }
+}
+async function welcome(user, isNew) {
+  try {
+    const today = new Date().toDateString();
+    if (S.bonus !== today) { S.bonus = today; S.coins += 20; soc('Daily reward: +20 coins.'); }
+    if (isNew && invitedBy && invitedBy !== user.uid) { await D.setDoc(D.doc(db, 'invites', user.uid), { by: invitedBy, claimed: false }); addFriend(invitedBy); }
+    invitedBy = null;
+    const got = await D.getDocs(D.query(D.collection(db, 'invites'), D.where('by', '==', user.uid)));
+    for (const d of got.docs) if (!d.data().claimed) { await D.updateDoc(d.ref, { claimed: true }); addFriend(d.id); S.coins += 20; soc('A friend joined: +20 coins.'); }
+    save(); drawAvatars(); await push(); await showBoard();
+    if (joinCode) { const c = joinCode; joinCode = null; await join(c); }
+  } catch (e) { soc('Friend features could not load. Check the database rules.'); }
+}
+const card = () => ({ uid: me().uid, name: S.player, av: S.av });
+let room = null;
+async function create(rematchOf) {
+  if (needLogin() || match) return;
+  if (S.coins < 20) return soc('You need 20 coins. Come back tomorrow or finish daily goals.');
+  quit();
+  const code = Math.random().toString(36).slice(2, 8).toUpperCase(), r = D.doc(db, 'rooms', code);
+  await D.setDoc(r, { host: card(), guest: null, h: null, g: null, next: null });
+  if (rematchOf) await D.updateDoc(rematchOf, { next: code });
+  open(r, code, 'h');
+  if (!rematchOf) share('room=' + code, 'Send this to your friend and keep this page open.');
+  else soc('Waiting for your friend to accept the rematch…');
+}
+async function join(code) {
+  const r = D.doc(db, 'rooms', code), snap = await D.getDoc(r);
+  if (!snap.exists()) return soc('That challenge was not found.');
+  const data = snap.data();
+  if (data.host.uid === me().uid) return soc('That is your own link. Send it to a friend.');
+  if (data.guest) return soc('That challenge already has two players.');
+  if (S.coins < 20) return soc('You need 20 coins to join.');
+  quit();
+  await D.updateDoc(r, { guest: card() });
+  open(r, code, 'g');
+}
+function open(r, code, side) {
+  room = { r, side, other: side === 'h' ? 'g' : 'h', code, started: false, next: null };
+  $('leave').hidden = false; $('rematch').hidden = true;
+  room.stop = D.onSnapshot(r, snap => {
+    const data = snap.data(); if (!data || !room || room.r !== r) return;
+    room.data = data;
+    if (data.next && room.over) { room.next = data.next; $('rematch').hidden = false; $('rematch').textContent = '🔁 Join rematch'; }
+    if (data.host && data.guest && !room.started) begin();
+    if (match && data[room.other]) { match.them = data[room.other]; match.heard = Date.now(); }
+  }, () => soc('Lost the connection to the challenge.'));
+}
+function begin() {
+  room.started = true;
+  const them = room.data[room.side === 'h' ? 'guest' : 'host'], home = S;
+  let seed = [...room.code].reduce((n, c) => n * 31 + c.charCodeAt(0) >>> 0, 7);
+  rnd = () => (seed = seed * 1664525 + 1013904223 >>> 0) / 4294967296;
+  home.coins -= 20; addFriend(them.uid); save(); push();
+  match = { home, them: null, heard: Date.now(), since: 0, after: 0, done: false, tick };
+  S = Object.assign(fresh(), { name: home.name, av: home.av, own: { bun: 1, vada: 1, stove2: 1 } });
+  running = false; guests = []; jobs = []; pops = []; time = 90; lives = 3; sales = 0; wait = .5;
+  $('link').hidden = true; $('round').hidden = true; $('opp').hidden = false; $('myTag').hidden = false;
+  $('versus').className = 'duel'; document.body.classList.add('match'); build(); size();
+  $('myTag').textContent = S.av + ' You'; $('oppTag').textContent = them.av + ' ' + them.name;
+  const current = room; let n = 3;
+  say('Tap the dish each customer wants.');
+  const count = () => { if (room !== current || !match) return; if (n) { soc('Starting in ' + n-- + '…'); setTimeout(count, 1000); } else { soc('Go!'); running = true; } };
+  count();
+}
+const report = () => ({ money: S.money, lives, done: match.done, guests: guests.map(g => ({ ...g })), time: Math.ceil(time) });
+function send() { D.updateDoc(room.r, { [room.side]: report() }).catch(() => soc('Your score could not be sent.')); }
+function tick(d) {
+  if (match.done) return;
+  lives = Math.max(0, lives);
+  match.since += d;
+  if (lives === 0 || time <= 0) { match.done = true; running = false; guests = []; jobs = []; soc('Your stall is closed. Waiting for your friend…'); send(); }
+  else if (match.since > 1) { match.since = 0; send(); }
+}
+function result() {
+  if (!match || !match.done) return;
+  const them = match.them, quiet = Date.now() - match.heard > 15000;
+  if (!(them && them.done) && !quiet) return;
+  const mine = { money: S.money, lives }, left = !(them && them.done);
+  const diff = left ? 1 : mine.money - them.money || mine.lives - them.lives;
+  const score = '₹' + mine.money + ' against ₹' + (them ? them.money : 0);
+  const home = end();
+  if (diff > 0) { home.coins += 50; const w = week(); w.wins++; sfx.buy(); }
+  else if (diff === 0) home.coins += 20;
+  soc((left ? '🏆 Your friend left. You win 50 coins.' : diff > 0 ? '🏆 You won 50 coins!' : diff < 0 ? '😓 You lost this one.' : '🤝 A tie. Your 20 coins are back.') + ' ' + score + '.');
+  save(); push(); drawAvatars(); showBoard();
+  room.over = true; $('rematch').hidden = false; $('rematch').textContent = '🔁 Rematch';
+}
+function end() {
+  S = match.home; match = null; rnd = Math.random; running = false; guests = []; jobs = []; pops = [];
+  $('opp').hidden = true; $('myTag').hidden = true; $('versus').className = ''; document.body.classList.remove('match');
+  build(); panel(); size(); return S;
+}
+function quit() {
+  if (match) end();
+  if (room) { room.stop(); room = null; }
+  $('rematch').hidden = true; $('leave').hidden = true; $('link').hidden = true;
+}
+function drawOpponent() {
+  if (match) {
+    const c2 = $('c2'), w = Math.round(c2.clientWidth * Math.min(devicePixelRatio || 1, 2)), them = match.them;
+    if (c2.width !== w) { c2.width = w; c2.height = w * H / W; }
+    const keep = [x, S, guests, jobs, pops], who2 = room.data[room.side === 'h' ? 'guest' : 'host'];
+    x = c2.getContext('2d'); x.setTransform(w / W, 0, 0, w / W, 0, 0);
+    S = { ...fresh(), av: who2.av, name: who2.name, own: { stove2: 1 } }; guests = them ? them.guests : []; jobs = []; pops = [];
+    draw();
+    [x, S, guests, jobs, pops] = keep;
+    $('oppTag').textContent = who2.av + ' ' + who2.name + (them ? ' · ₹' + them.money + ' · ' + '❤️'.repeat(them.lives) + (them.done ? ' closed' : '') : '');
+    $('myTag').textContent = S.av + ' You · ₹' + S.money + ' · ' + '❤️'.repeat(Math.max(0, lives));
+    result();
+  }
+}
+setInterval(drawOpponent, 250);
+$('create').onclick = () => create().catch(() => soc('Could not create the challenge. Check the database rules.'));
+$('invite').onclick = () => { if (!needLogin()) share('ref=' + me().uid, 'Send this to friends.'); };
+$('leave').onclick = () => { quit(); soc('You left the challenge.'); };
+$('rematch').onclick = () => { const next = room && room.next, old = room && room.r; (next ? join(next) : create(old)).catch(() => soc('Rematch did not work.')); };
+if (joinCode) soc('You were challenged! Log in to join.');
+$('account').hidden = false;
+U.onAuthStateChanged(auth, async user => {
+  ref = null; sent = '';
+  $('acct').textContent = user ? 'Log out' : 'Log in';
+  $('auth').hidden = !!user;
+  $('pass').value = '';
+  if (!user) { quit(); $('board').textContent = 'Log in to see the leaderboard.'; who.textContent = 'Playing as guest. Log in to save online.'; mode(false); return; }
+  try {
+    const r = D.doc(db, 'players', user.uid), snap = await D.getDoc(r);
+    const otherPlayer = get() && get() !== user.uid;
+    const same = get() === user.uid;
+    if (snap.exists() && (otherPlayer || (same ? (snap.data().at || 0) > (S.at || 0) : ahead(snap.data(), S) > 0))) use(snap.data());
+    else if (otherPlayer) use({});
+    S.player = user.displayName || newName || S.player || 'Player';
+    setOwner(user.uid); ref = r; who.textContent = 'Logged in as ' + S.player + '. Progress saves online.';
+    save(); push(); await welcome(user, !snap.exists());
+  } catch (e) { who.textContent = 'Could not load your online save. Refresh to try again.'; }
+});
+setInterval(push, 10000);
+addEventListener('visibilitychange', () => { if (document.hidden) push(); });
 </script>
 </body></html>
