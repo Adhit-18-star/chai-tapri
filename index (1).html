@@ -1,0 +1,186 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>body{margin:0}</style></head><body>
+<title>Tapri Tycoon</title>
+<meta name="claude:search" content="A street food tycoon game. Serve chai and snacks to waiting customers, earn game rupees, and buy items in a market to grow a roadside tapri into a big shop. Warm evening street art.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Mukta:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* layout: street scene on top, order buttons, market below */
+:root{color-scheme:dark;--bg:#14162b;--card:#222543;--ink:#fdf1dc;--mute:#b4b0c8;--gold:#ffb627;--chili:#e4572e;--mint:#5fd0a5}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 Mukta,sans-serif}
+main{max-width:640px;margin:auto;padding-block:12px 32px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1,h2{font-family:'Baloo 2',sans-serif;margin:0}h2{font-size:20px;margin:18px 0 8px}
+header{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px}
+#money{font:800 26px 'Baloo 2';color:var(--gold);font-variant-numeric:tabular-nums}
+canvas{width:100%;display:block;border-radius:14px}
+#msg{min-height:22px;color:var(--mint);margin:6px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+button{font:600 15px Mukta,sans-serif;background:var(--card);color:var(--ink);border:2px solid #3a3e68;border-radius:12px;padding:10px;cursor:pointer;text-align:left;position:relative;overflow:hidden}
+button:focus-visible{outline:3px solid var(--mint)}
+button small{display:block;color:var(--mute);font-weight:400}
+button:disabled{opacity:.5;cursor:default}
+.can{border-color:var(--gold)}
+.bar{position:absolute;left:0;bottom:0;height:5px;background:var(--mint)}
+.tools{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;margin:8px 0}
+input{font:600 15px Mukta,sans-serif;background:var(--card);color:var(--ink);border:2px solid #3a3e68;border-radius:10px;padding:6px 8px;max-width:170px}
+#snd{padding:6px 10px}
+#reset{margin-top:20px;font-size:13px}
+</style>
+<main>
+<header><h1>Tapri Tycoon</h1><div id="money"></div></header>
+<div id="stat" style="color:var(--mute)"></div>
+<div class="tools"><label>Stall name <input id="nm" maxlength="16" autocomplete="off"></label><button id="snd" type="button">🔊 Sound on</button></div>
+<canvas id="c" aria-label="Your shop and waiting customers"></canvas>
+<div id="msg" role="status">Tap a dish below to make what customers are asking for.</div>
+<div class="grid" id="menu"></div>
+<h2>Daily goals</h2>
+<div id="goals"></div>
+<h2>Marketplace</h2>
+<div class="grid" id="shop"></div>
+<button id="reset">Start over</button>
+</main>
+<script>
+const FOOD={chai:['☕','Cutting chai',10,1.5,0],bun:['🍞','Bun maska',25,2.5,120],vada:['🍔','Vada pav',40,3.5,350],samosa:['🥟','Samosa plate',60,4,800],coffee:['🥤','Cold coffee',90,4.5,1800]};
+const LEVELS=[['Roadside tapri',0,2],['Wooden stall',600,3],['Chai café',3000,4],['Big food shop',10000,5]];
+const ITEMS={stove2:['Second stove','Cook 2 at once',200],stove3:['Third stove','Cook 3 at once',1500],kettle:['Brass kettle','Cook 30% faster',450],bench:['Benches','Customers wait longer',300],lights:['Fairy lights','Bigger tips',500],radio:['Old radio','Customers arrive faster',900]};
+const KEY='tapri1';
+const fresh=()=>({money:0,level:0,served:0,own:{}});
+let S=fresh();try{S=Object.assign(S,JSON.parse(localStorage.getItem(KEY))||{})}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+let guests=[],jobs=[],wait=.5,pops=[],t=0;
+const $=id=>document.getElementById(id),say=s=>$('msg').textContent=s;
+const menu=()=>Object.keys(FOOD).filter(k=>k=='chai'||S.own[k]);
+const stoves=()=>S.own.stove3?3:S.own.stove2?2:1;
+
+const GOALS=[['served','Serve 15 customers',15,100],['earned','Earn ₹400 from sales',400,150],['quick','Serve 8 customers quickly',8,120]];
+function today(){const d=new Date().toDateString();if(!S.day||S.day.date!==d)S.day={date:d,served:0,earned:0,quick:0,paid:{}};return S.day}
+function progress(amount,quick){const D=today();D.served++;D.earned+=amount;if(quick)D.quick++;
+ let won='';GOALS.forEach(([k,n,need,prize])=>{if(!D.paid[k]&&D[k]>=need){D.paid[k]=1;S.money+=prize;won+=' Goal done: '+n+' (+₹'+prize+').'}});return won}
+let ac,mute=false;
+function tone(f,dur,type='sine',delay=0,vol=.12,end){if(mute)return;try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();const o=ac.createOscillator(),g=ac.createGain(),a=ac.currentTime+delay;o.type=type;o.frequency.setValueAtTime(f,a);if(end)o.frequency.exponentialRampToValueAtTime(end,a+dur);g.gain.setValueAtTime(vol,a);g.gain.exponentialRampToValueAtTime(.001,a+dur);o.connect(g).connect(ac.destination);o.start(a);o.stop(a+dur)}catch(e){}}
+const sfx={cook:()=>{tone(320,.12,'triangle',0,.15,180);tone(2400,.18,'sawtooth',.03,.015,1200)},coin:()=>{tone(988,.09,'square',0,.06);tone(1319,.25,'square',.08,.06)},buy:()=>[523,659,784,1047].forEach((f,i)=>tone(f,.2,'triangle',i*.09)),angry:()=>tone(220,.35,'sawtooth',0,.06,110),no:()=>tone(160,.12,'square',0,.05)};
+function cook(k){
+ if(jobs.length>=stoves())return sfx.no(),say('All stoves are busy.');
+ if(guests.filter(g=>g.want==k).length<=jobs.filter(j=>j.k==k).length)return sfx.no(),say('Nobody needs another '+FOOD[k][1]+' right now.');
+ const d=FOOD[k][3]*(S.own.kettle?.7:1);jobs.push({k,left:d,d});sfx.cook();
+}
+function serve(k){
+ const i=guests.findIndex(g=>g.want==k);if(i<0)return;
+ const g=guests[i],price=FOOD[k][2],tip=Math.round(price*(g.left/g.max)*(S.own.lights?.8:.4));
+ sfx.coin();S.money+=price+tip;S.served++;pops.push({x:slot(i),y:175,s:'+₹'+(price+tip),a:1});guests.splice(i,1);
+ const won=progress(price+tip,g.left/g.max>.6);say('Served! ₹'+price+' and ₹'+tip+' tip.'+won);save();render();
+}
+function buy(id){
+ let cost,name;
+ if(id=='level'){const n=LEVELS[S.level+1];if(!n||S.money<n[1])return;S.money-=n[1];S.level++;name=n[0];}
+ else{const f=FOOD[id];cost=f?f[4]:ITEMS[id][2];name=f?f[1]:ITEMS[id][0];if(S.own[id]||S.money<cost)return;S.money-=cost;S.own[id]=1;}
+ sfx.buy();say('New: '+name+'!');save();build();render();
+}
+const btns=[];
+function mk(box,html,fn){const b=document.createElement('button');b.innerHTML=html+'<span class="bar"></span>';b.onclick=fn;$(box).append(b);return b}
+function build(){
+ $('menu').innerHTML='';$('shop').innerHTML='';btns.length=0;
+ menu().forEach(k=>{const f=FOOD[k];btns.push({k,el:mk('menu',f[0]+' '+f[1]+'<small>₹'+f[2]+'</small>',()=>cook(k))})});
+ const add=(id,n,d,c)=>btns.push({id,c,el:mk('shop',n+'<small>'+d+' · ₹'+c.toLocaleString('en-IN')+'</small>',()=>buy(id))});
+ const n=LEVELS[S.level+1];if(n)add('level','🏠 '+n[0],'Upgrade shop',n[1]);
+ for(const k in FOOD)if(FOOD[k][4]&&!S.own[k])add(k,FOOD[k][0]+' '+FOOD[k][1],'Sells for ₹'+FOOD[k][2],FOOD[k][4]);
+ for(const k in ITEMS)if(!S.own[k]&&!(k=='stove3'&&!S.own.stove2))add(k,ITEMS[k][0],ITEMS[k][1],ITEMS[k][2]);
+ if(!$('shop').children.length)$('shop').textContent='You own everything. You are the street food king!';
+}
+function render(){
+ const D=today(),h=GOALS.map(([k,n,need,prize])=>'<div style="color:'+(D.paid[k]?'var(--mint)':'var(--ink)')+'">'+(D.paid[k]?'✓ ':'')+n+' · '+Math.min(D[k],need)+'/'+need+' · ₹'+prize+'</div>').join('');
+ if($('goals').innerHTML!==h)$('goals').innerHTML=h;
+ $('money').textContent='₹'+S.money.toLocaleString('en-IN');
+ $('stat').textContent=LEVELS[S.level][0]+' · '+S.served+' served';
+ btns.forEach(b=>{if(b.k){const j=jobs.find(j=>j.k==b.k);b.el.classList.toggle('can',guests.some(g=>g.want==b.k));b.el.querySelector('.bar').style.width=j?100*(1-j.left/j.d)+'%':'0'}else b.el.disabled=S.money<b.c});
+}
+
+const cv=$('c'),x=cv.getContext('2d'),W=400,H=300;
+function size(){const r=Math.min(devicePixelRatio||1,3),w=cv.clientWidth||W;cv.width=w*r;cv.height=w*H/W*r;x.setTransform(cv.width/W,0,0,cv.width/W,0,0)}
+addEventListener('resize',size);
+const slot=i=>45+i*(310/Math.max(1,LEVELS[S.level][2]-1));
+const grad=(y1,y2,a,b)=>{const g=x.createLinearGradient(0,y1,0,y2);g.addColorStop(0,a);g.addColorStop(1,b);return g};
+const box=(a,b,w,h,f,r=2)=>{x.fillStyle=f;x.beginPath();x.roundRect(a,b,w,h,r);x.fill()};
+const dot=(a,b,r,f)=>{x.fillStyle=f;x.beginPath();x.arc(a,b,r,0,7);x.fill()};
+const glow=(a,b,r,c)=>{const g=x.createRadialGradient(a,b,0,a,b,r);g.addColorStop(0,c);g.addColorStop(1,'transparent');dot(a,b,r,g)};
+const text=(s,a,b,sz,c='#fdf1dc')=>{x.fillStyle=c;x.font='800 '+sz+'px "Baloo 2",sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(s,a,b)};
+const line=(a,b,c,d,col,w)=>{x.strokeStyle=col;x.lineWidth=w;x.lineCap='round';x.beginPath();x.moveTo(a,b);x.lineTo(c,d);x.stroke()};
+function person(a,b,shirt,skin,hair,apron){
+ const bob=Math.sin(t*2.5+a)*1.2;
+ x.fillStyle='rgba(0,0,0,.35)';x.beginPath();x.ellipse(a,b+55,21,5,0,0,7);x.fill();
+ box(a-10,b+30,9,23,grad(b+30,b+53,'#3b4266','#20233a'),3);box(a+1,b+30,9,23,grad(b+30,b+53,'#3b4266','#20233a'),3);
+ box(a-12,b+51,12,5,'#171317',3);box(a+1,b+51,12,5,'#171317',3);
+ b+=bob;
+ line(a-13,b+6,a-19,b+27,shirt,7);line(a+13,b+6,a+19,b+27,shirt,7);dot(a-19,b+29,3.5,skin);dot(a+19,b+29,3.5,skin);
+ box(a-15,b,30,35,grad(b,b+38,shirt,'#3b2a3a'),10);box(a+5,b+3,8,29,'rgba(0,0,0,.14)',5);
+ if(apron){box(a-9,b+12,18,24,'#f1e4c8',4);line(a-7,b+12,a-5,b+2,'#f1e4c8',2);line(a+7,b+12,a+5,b+2,'#f1e4c8',2)}
+ box(a-4,b-4,8,7,skin);
+ const g=x.createRadialGradient(a-4,b-17,2,a,b-12,14);g.addColorStop(0,'#ffe0bd');g.addColorStop(.35,skin);g.addColorStop(1,skin);dot(a,b-12,12,g);
+ dot(a-12,b-11,2.5,skin);dot(a+12,b-11,2.5,skin);
+ x.fillStyle=hair;x.beginPath();x.arc(a,b-14,12.8,Math.PI*.95,Math.PI*2.05);x.quadraticCurveTo(a+2,b-19,a-12,b-13);x.fill();
+ dot(a-4,b-12,1.6,'#1b1210');dot(a+4,b-12,1.6,'#1b1210');
+ x.strokeStyle='#5a2a20';x.lineWidth=1.3;x.beginPath();x.arc(a,b-9,4,.2*Math.PI,.8*Math.PI);x.stroke();
+}
+function scene(){
+ const L=S.level;
+ box(0,0,W,H,grad(0,200,'#121538','#f7995f'),0);
+ for(let i=0;i<40;i++){x.globalAlpha=.3+.4*Math.abs(Math.sin(t+i));dot(Math.abs(Math.sin(i*12.99)*43758)%400,Math.abs(Math.sin(i*78.23)*24634)%85,.9,'#fff')}x.globalAlpha=1;
+ glow(352,32,32,'rgba(255,240,200,.45)');dot(352,32,12,'#fdf0cc');dot(357,28,11,'#1b1d45');
+ [[20,130],[78,112],[322,118],[382,140]].forEach(([a,y])=>{line(a,210,a,y+20,'#201b33',5);dot(a,y+18,17,'#1d2a38');dot(a-12,y+28,13,'#1d2a38');dot(a+12,y+27,13,'#1d2a38')});
+ [[0,90,60],[55,120,45],[300,105,55],[350,75,50],[130,130,70],[230,115,55]].forEach(([a,y,w],i)=>{box(a,y,w,215-y,'#2a2448');for(let p=a+7;p<a+w-6;p+=13)for(let q=y+9;q<190;q+=17)if((p*7+q+i)%5<2)box(p,q,5,7,'#ffd27a')});
+ box(0,210,W,40,grad(210,250,'#8a6a5c','#5a4650'),0);box(0,250,W,50,grad(250,300,'#2d2a36','#191823'),0);
+ for(let a=0;a<W;a+=26)line(a,212,a-14,249,'rgba(0,0,0,.18)',1);line(0,230,400,230,'rgba(0,0,0,.18)',1);box(0,249,W,4,'#b9a58c',0);
+ glow(200,232,170,'rgba(255,180,80,.28)');
+ for(let a=10;a<W;a+=55)box(a,277,28,4,'#c9b98a');
+ const w=[150,200,260,330][L],l=200-w/2,top=[78,66,52,30][L];
+ const wall=['#6b4a3a','#8b5a36','#a4472f','#7d2f3b'][L];
+ box(l,top+30,w,185-top,grad(top,215,wall,'#35222a'),4);
+ for(let q=top+36,r=0;q<184;q+=11,r++){line(l+2,q,l+w-2,q,'rgba(0,0,0,.18)',1);for(let p=l+(r%2?10:22);p<l+w;p+=24)line(p,q,p,Math.min(q+11,184),'rgba(0,0,0,.15)',1)}
+ if(L==3){for(let i=0;i<5;i++){box(l+18+i*63,top+38,40,30,'#ffd889',3);box(l+37+i*63,top+38,3,30,wall)}}
+ box(l+12,L==3?top+74:top+44,w-24,L==3?70:100,grad(top+40,190,'#ffce73','#a8602f'),6);
+ const iy=L==3?top+92:top+74;box(l+22,iy,w-44,3,'#6d3f22');for(let a=l+28,i=0;a<l+w-34;a+=16,i++){if(Math.abs(a-196)<26)continue;box(a,iy-14,10,14,['#d9a441','#b5452f','#5f8d4e','#e8d3a2'][i%4],3);box(a+1,iy-17,8,4,'#4a2b18')}
+ person(200,135,'#3c7d8c','#b9774f','#181012',true);
+ box(l-6,172,w+12,12,'#d9a066',4);box(l,184,w,32,grad(184,216,L>1?'#5d3428':'#7a4f32','#3a241c'));
+ for(let a=l+14;a<l+w;a+=18)box(a,188,2,24,'rgba(0,0,0,.25)');
+ // counter items
+ box(l-4,173,w+8,2,'rgba(255,255,255,.45)');
+ for(let i=0;i<4;i++){const a=l+56+i*11;box(a,163,7,10,'rgba(230,240,255,.55)');box(a+1,166,5,7,'#b9773f')}
+ if(S.own.bun||S.own.vada||S.own.samosa){const a=l+w-44;box(a-52,158,40,15,'rgba(200,230,255,.3)',4);for(let i=0;i<3;i++)text(S.own.samosa?'🥟':S.own.vada?'🍔':'🍞',a-44+i*12,167,10)}
+ // awning
+ const n=Math.round(w/22),sw=(w+28)/n;
+ for(let i=0;i<n;i++){const c=i%2?'#f6e7c8':['#4f7f6a','#d1603d','#c73e3a','#b8323f'][L];box(l-14+i*sw,top+22,sw+.5,20,c,0);dot(l-14+i*sw+sw/2,top+42,sw/2,c)}
+ box(200-70,top,140,23,'#1f1a2e',6);text((S.name||'CHAI JUNCTION').toUpperCase(),200,top+12,13,'#ffcf5c');
+[l+4,l+w-4].forEach(a=>{const sw=Math.sin(t*1.5+a)*2;line(a,top+42,a+sw,top+66,'#201510',1.5);glow(a+sw,top+73,24,'rgba(255,190,80,.6)');box(a+sw-5,top+66,10,14,'#ffd36b',5)});
+ glow(200,110,110,'rgba(255,190,90,.35)');
+ // kettle and steam
+ const k=l+30;dot(k,162,11,S.own.kettle?'#d9a441':'#9aa0a8');box(k+7,156,13,4,'#8a8f96');
+ for(let i=0;i<4;i++){const y=148-((t*18+i*11)%40);dot(k+Math.sin(t*2+i)*4,y,4+i,'rgba(255,255,255,.13)')}
+ for(let i=0;i<stoves();i++){const a=l+w-22-i*24;box(a-9,166,18,6,'#333');if(jobs[i]){glow(a,164,14,'rgba(255,120,30,.9)');dot(a,159,7,'#555')}}
+ if(S.own.lights){x.strokeStyle='#222';x.beginPath();x.moveTo(0,35);x.quadraticCurveTo(200,80,400,35);x.stroke();for(let i=1;i<12;i++){const f=i/12,a=400*f,y=35+90*f*(1-f);glow(a,y+3,9,['#ffd166','#ef476f','#06d6a0'][i%3]);dot(a,y+3,2,'#fff')}}
+ if(S.own.radio){box(l+55,154,26,18,'#5b3b2c',3);dot(l+62,163,5,'#222');text('♪',l+72+Math.sin(t*3)*4,142,13,'#fff')}
+ if(S.own.bench){[8,352].forEach(a=>{box(a,226,40,7,'#a5713f');box(a+4,233,4,16,'#6d4526');box(a+32,233,4,16,'#6d4526')})}
+}
+function draw(){
+ scene();
+ guests.forEach((g,i)=>{const a=slot(i);person(a,226,g.shirt,g.skin,g.hair);
+  box(a-23,171,46,34,'#fff8ea',10);text(FOOD[g.want][0],a,185,19,'#000');
+  box(a-17,198,34,4,'#ddd');box(a-17,198,34*g.left/g.max,4,g.left/g.max>.35?'#2faa78':'#e4572e')});
+ pops.forEach(p=>{x.globalAlpha=Math.max(0,p.a);text(p.s,p.x,p.y,18,'#ffe08a');x.globalAlpha=1});
+}
+const pick=a=>a[Math.random()*a.length|0];
+let last=performance.now();
+function loop(now){
+ const d=Math.min(.1,(now-last)/1000);last=now;t+=d;wait-=d;
+ if(wait<=0&&guests.length<LEVELS[S.level][2]){const max=(S.own.bench?24:18);guests.push({want:pick(menu()),max,left:max,shirt:pick(['#e4572e','#4c6ef5','#2f9e77','#c2559b','#e0a100']),skin:pick(['#c68642','#a86b45','#e0ac7e','#8d5524']),hair:pick(['#1a1110','#3b2417','#777'])});wait=(S.own.radio?1.5:2.8)+Math.random()}
+ guests.forEach(g=>g.left-=d);const n=guests.length;guests=guests.filter(g=>g.left>0);if(guests.length<n)sfx.angry(),say('A customer got tired of waiting and left.');
+ jobs.forEach(j=>j.left-=d);const done=jobs.filter(j=>j.left<=0);jobs=jobs.filter(j=>j.left>0);done.forEach(j=>serve(j.k));
+ pops.forEach(p=>{p.y-=d*25;p.a-=d*.8});pops=pops.filter(p=>p.a>0);
+ draw();render();requestAnimationFrame(loop);
+}
+let armed=false;
+$('reset').onclick=e=>{if(!armed){armed=true;e.target.textContent='Tap again to erase your shop';setTimeout(()=>{armed=false;e.target.textContent='Start over'},3000);return}S=fresh();$('nm').value='Chai Junction';guests=[];jobs=[];armed=false;e.target.textContent='Start over';save();build()};
+$('nm').value=S.name||'Chai Junction';
+$('nm').oninput=e=>{S.name=e.target.value.trim();save()};
+$('snd').onclick=e=>{mute=!mute;e.target.textContent=mute?'🔇 Sound off':'🔊 Sound on';if(!mute)sfx.coin()};
+build();size();requestAnimationFrame(loop);
+</script>
+</body></html>
