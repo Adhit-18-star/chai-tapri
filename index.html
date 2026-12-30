@@ -68,7 +68,7 @@ const sfx={cook:()=>{tone(320,.12,'triangle',0,.15,180);tone(2400,.18,'sawtooth'
 const TARGET=[150,220,320,450,600,800,1000,1300,1600,2000];
 let running=false,time=90,lives=3,sales=0;
 const day=()=>S.round||1,target=()=>TARGET[day()-1]||2000+(day()-10)*250;
-function panel(msg){$('round').hidden=false;$('result').textContent=msg||'Day '+day()+': earn ₹'+target()+' in 90 seconds. If 3 customers leave, you lose.';$('go').textContent='Start day '+day()}
+function panel(msg){$('round').hidden=false;$('result').textContent=msg||'Day '+day()+': earn ₹'+target()+' in 90 seconds. If 3 customers leave, you lose. 👑 VIPs pay triple but leave sooner.';$('go').textContent='Start day '+day()}
 function start(){running=true;time=90;lives=3;sales=0;guests=[];jobs=[];wait=.5;$('round').hidden=true;say('Day '+day()+' started!')}
 function finish(win,why){
  running=false;guests=[];jobs=[];let m;
@@ -87,7 +87,7 @@ function cook(k){
 }
 function serve(k){
  const i=guests.findIndex(g=>g.want==k);if(i<0)return;
- const g=guests[i],price=FOOD[k][2],tip=Math.round(price*(g.left/g.max)*(S.own.lights?.8:.4));
+ const g=guests[i],price=FOOD[k][2]*(g.vip?3:1),tip=Math.round(price*(g.left/g.max)*(S.own.lights?.8:.4));
  sfx.coin();S.money+=price+tip;sales+=price+tip;S.served++;pops.push({x:slot(i),y:175,s:'+₹'+(price+tip),a:1});guests.splice(i,1);
  if(!match){const wk=week();wk.earn+=price+tip}const won=match?'':progress(price+tip,g.left/g.max>.6);say('Served! ₹'+price+' and ₹'+tip+' tip.'+won);save();render();
 }
@@ -120,7 +120,9 @@ function render(){
 const cv=$('c'),W=400,H=300;let x=cv.getContext('2d');
 function size(){const r=Math.min(devicePixelRatio||1,3),w=cv.clientWidth||W;cv.width=w*r;cv.height=w*H/W*r;x.setTransform(cv.width/W,0,0,cv.width/W,0,0)}
 addEventListener('resize',size);
-const slot=i=>45+i*(310/Math.max(1,LEVELS[S.level][2]-1));
+const cap=()=>match?4:day()<=2?2:day()<=5?3:4;
+const patience=()=>match?10:(day()<=2?16:day()<=5?13:10)+(S.own.bench?3:0);
+const slot=i=>45+i*(310/(cap()-1));
 const grad=(y1,y2,a,b)=>{const g=x.createLinearGradient(0,y1,0,y2);g.addColorStop(0,a);g.addColorStop(1,b);return g};
 const box=(a,b,w,h,f,r=2)=>{x.fillStyle=f;x.beginPath();x.roundRect(a,b,w,h,r);x.fill()};
 const dot=(a,b,r,f)=>{x.fillStyle=f;x.beginPath();x.arc(a,b,r,0,7);x.fill()};
@@ -186,7 +188,7 @@ function scene(){
 function draw(){
  scene();
  guests.forEach((g,i)=>{const a=slot(i);person(a,226,g.shirt,g.skin,g.hair);
-  box(a-23,171,46,34,'#fff8ea',10);text(FOOD[g.want][0],a,185,19,'#000');
+  box(a-23,171,46,34,'#fff8ea',10);text(FOOD[g.want][0],a,185,19,'#000');if(g.vip)text('👑',a,163,18,'#000');
   box(a-17,198,34,4,'#ddd');box(a-17,198,34*g.left/g.max,4,g.left/g.max>.35?'#2faa78':'#e4572e')});
  pops.forEach(p=>{x.globalAlpha=Math.max(0,p.a);text(p.s,p.x,p.y,18,'#ffe08a');x.globalAlpha=1});
 }
@@ -196,7 +198,9 @@ function loop(now){
  const d=Math.min(.1,(now-last)/1000);last=now;if(paused)return requestAnimationFrame(loop);t+=d;
  if(!running){pops=[];draw();render();return requestAnimationFrame(loop)}
  time-=d;wait-=d;
- if(wait<=0&&guests.length<LEVELS[S.level][2]){const max=(S.own.bench?24:18);guests.push({want:menu()[rnd()*menu().length|0],max,left:max,shirt:pick(['#e4572e','#4c6ef5','#2f9e77','#c2559b','#e0a100']),skin:pick(['#c68642','#a86b45','#e0ac7e','#8d5524']),hair:pick(['#1a1110','#3b2417','#777'])});wait=(S.own.radio?1.5:2.8)+rnd()}
+ const rush=time<=20;
+ if(rush&&time+d>20){say('🔥 Rush hour! Customers are pouring in.');sfx.buy()}
+ if(wait<=0&&guests.length<cap()){const want=menu()[rnd()*menu().length|0],vip=rnd()<.12,max=patience()*(vip?.65:1);guests.push({want,vip,max,left:max,shirt:pick(['#e4572e','#4c6ef5','#2f9e77','#c2559b','#e0a100']),skin:pick(['#c68642','#a86b45','#e0ac7e','#8d5524']),hair:pick(['#1a1110','#3b2417','#777'])});wait=([0,0,2.8,2,1.2][cap()]+rnd())*(S.own.radio?.7:1)*(rush?.5:1)}
  guests.forEach(g=>g.left-=d);const n=guests.length;guests=guests.filter(g=>g.left>0);if(guests.length<n){lives-=n-guests.length;sfx.angry();say('A customer got tired of waiting and left.')}
  jobs.forEach(j=>j.left-=d);const done=jobs.filter(j=>j.left<=0);jobs=jobs.filter(j=>j.left>0);done.forEach(j=>serve(j.k));
  pops.forEach(p=>{p.y-=d*25;p.a-=d*.8});pops=pops.filter(p=>p.a>0);
