@@ -32,11 +32,12 @@ input{font:600 15px Mukta,sans-serif;background:var(--card);color:var(--ink);bor
 <section id="play">
 <header><h1>Tapri Tycoon</h1><div id="money"></div></header>
 <div id="stat" style="color:var(--mute)"></div>
-<div class="tools"><label>Stall name <input id="nm" maxlength="16" autocomplete="off"></label><button id="snd" type="button">🔊 Sound on</button></div>
+<div class="top"><button id="topduel" type="button">⚔️ Challenge a friend</button><button id="help" type="button">❓ How to play</button></div>
 <div id="versus"><div><div class="tag" id="myTag" hidden></div><canvas id="c" aria-label="Your shop and waiting customers"></canvas></div><div id="opp" hidden><div class="tag" id="oppTag"></div><canvas id="c2" aria-label="Your friend's shop"></canvas></div></div>
 <div id="msg" role="status">Press Start, then tap the dish each customer wants.</div>
 <div id="round" style="margin-bottom:10px"><p id="result"></p><button id="go" type="button" class="can"></button></div>
 <div class="grid" id="menu"></div>
+<div class="tools"><label>Stall name <input id="nm" maxlength="16" autocomplete="off"></label><button id="snd" type="button">🔊 Sound on</button></div>
 </section>
 <section id="side">
 <div id="profile"><h2>Your avatar · <span id="coins"></span></h2><div id="avs"></div></div>
@@ -212,7 +213,7 @@ function loop(now){
  draw();render();requestAnimationFrame(loop);
 }
 let armed=false;
-$('reset').onclick=e=>{if(!armed){armed=true;e.target.textContent='Tap again to erase your shop';setTimeout(()=>{armed=false;e.target.textContent='Start over'},3000);return}const r=(S.resets||0)+1,keep={coins:S.coins,av:S.av,avs:S.avs,friends:S.friends,bonus:S.bonus,week:S.week,day:S.day};S=Object.assign(fresh(),keep);S.resets=r;$('nm').value='Chai Junction';guests=[];jobs=[];armed=false;e.target.textContent='Start over';running=false;save();build();panel();drawAvatars()};
+$('reset').onclick=e=>{if(!armed){armed=true;e.target.textContent='Tap again to erase your shop';setTimeout(()=>{armed=false;e.target.textContent='Start over'},3000);return}const r=(S.resets||0)+1,keep={coins:S.coins,av:S.av,avs:S.avs,friends:S.friends,uname:S.uname,player:S.player,bonus:S.bonus,week:S.week,day:S.day};S=Object.assign(fresh(),keep);S.resets=r;$('nm').value='Chai Junction';guests=[];jobs=[];armed=false;e.target.textContent='Start over';running=false;save();build();panel();drawAvatars()};
 $('nm').value=S.name||'Chai Junction';
 $('nm').oninput=e=>{S.name=e.target.value.trim();save()};
 $('snd').onclick=e=>{mute=!mute;e.target.textContent=mute?'🔇 Sound off':'🔊 Sound on';if(!mute)sfx.coin()};
@@ -223,7 +224,6 @@ build();panel();drawAvatars();size();requestAnimationFrame(loop);
   <h2>Play with friends</h2>
   <p id="soc" style="color:var(--mint);margin:0 0 8px" role="status"></p>
   <div id="find">
-    <div id="nameBox" hidden><p style="margin:0 0 6px">Pick a username so friends can find you.</p><input id="uname" maxlength="15" placeholder="username" aria-label="Choose a username" autocapitalize="none"> <button id="saveName" type="button" class="can">Save username</button></div>
     <div id="searchBox" hidden><p id="mine" style="margin:0 0 6px"></p><input id="q" maxlength="15" placeholder="Search username" aria-label="Search username" autocapitalize="none"> <button id="search" type="button">Search</button><div id="found"></div></div>
     <div id="inbox"></div>
     <p id="code" hidden style="font:800 26px 'Baloo 2';color:var(--gold);margin:8px 0"></p>
@@ -232,6 +232,14 @@ build();panel();drawAvatars();size();requestAnimationFrame(loop);
   <input id="link" readonly hidden aria-label="Link to share" style="max-width:none;width:100%;box-sizing:border-box;margin-top:8px">
   <div id="boardBox"><h2>This week among friends</h2><div id="board">Log in to see the leaderboard.</div></div>
 </div>
+<div id="nameScreen" class="screen" hidden><div id="nameBox">
+  <h2>Choose your username</h2>
+  <p>Friends search this name to challenge you. Don't use your full name.</p>
+  <input id="uname" maxlength="15" placeholder="e.g. chai_king" aria-label="Choose a username" autocapitalize="none" autocomplete="off">
+  <p id="nameErr" role="alert"></p>
+  <button id="saveName" type="button" class="can">Save and continue</button>
+  <button id="skipName" type="button" hidden>Skip for now</button>
+</div></div>
 <div id="account" hidden style="max-width:640px;margin:0 auto;padding:0 16px 32px">
   <p id="who" style="color:var(--mute);margin:0 0 6px"></p>
   <button id="acct" type="button">Log in</button>
@@ -361,21 +369,25 @@ let room = null, pending = null, stopInbox = null, requests = [];
 const valid = n => /^[a-z0-9_]{3,15}$/.test(n);
 function showFind() {
   const on = !!ref;
-  $('nameBox').hidden = !on || !!S.uname; $('searchBox').hidden = !on || !S.uname;
+  $('nameScreen').hidden = !on || !!S.uname; $('searchBox').hidden = !on || !S.uname;
   $('mine').textContent = S.uname ? 'Your username: @' + S.uname : '';
   if (!on) { $('found').textContent = ''; $('inbox').textContent = ''; }
 }
 $('saveName').onclick = async () => {
   const name = $('uname').value.trim().toLowerCase();
   if (!ref) return;
-  if (!valid(name)) return soc('Use 3 to 15 letters, numbers or _.');
+  const bad = t => { $('nameErr').textContent = t; };
+  bad('');
+  if (!valid(name)) return bad('Use 3 to 15 letters, numbers or _.');
   try {
     const r = D.doc(db, 'usernames', name), old = await D.getDoc(r);
-    if (old.exists() && old.data().uid !== me().uid) return soc('That username is taken. Try another.');
+    if (old.exists() && old.data().uid !== me().uid) return bad('That username is taken. Try another.');
     await D.setDoc(r, { uid: me().uid, name, av: S.av });
     S.uname = name; save(); push(); showFind(); soc('Username saved.');
-  } catch (e) { soc('Could not save that username. Try another.'); }
+  } catch (e) { bad('Could not save it. Check your internet and try again.'); $('skipName').hidden = false; }
 };
+$('skipName').onclick = () => { $('nameScreen').hidden = true; };
+$('uname').onkeydown = e => { if (e.key === 'Enter') $('saveName').click(); };
 $('search').onclick = async () => {
   const q = $('q').value.trim().toLowerCase(), box = $('found');
   if (q.length < 2) return soc('Type at least 2 characters.');
@@ -585,5 +597,47 @@ h1{font-size:clamp(22px,7vw,32px)}
 $('side').prepend($('social'),$('account'));
 let wasPlaying=false;
 setInterval(()=>{const p=running||!!match;if(p!==wasPlaying){wasPlaying=p;document.body.classList.toggle('playing',p);if(p)scrollTo(0,0);size()}},100);
+</script>
+<div id="rules" class="screen" hidden><div>
+  <h2>How to play</h2>
+  <ol>
+   <li>☕ Tap <b>Start</b>, then tap the dish each customer wants.</li>
+   <li>💰 Earn the day's rupee target in <b>90 seconds</b> to win.</li>
+   <li>❤️ If <b>3 customers leave</b>, you lose.</li>
+   <li>👑 VIPs pay <b>3 times more</b> but leave sooner.</li>
+   <li>🔥 The last 20 seconds are <b>rush hour</b>.</li>
+   <li>⚔️ <b>Challenge:</b> search a friend's username, then tell them your code. It costs 20 coins and the winner gets 50.</li>
+  </ol>
+  <button id="gotit" type="button" class="can">Got it, let's play</button>
+</div></div>
+<style>
+.screen{position:fixed;inset:0;background:var(--bg);overflow:auto;padding:24px 16px;z-index:22;display:flex}
+#nameScreen{z-index:25}
+.screen>div{max-width:420px;width:100%;margin:auto;font-size:19px;display:flex;flex-direction:column;gap:8px}
+.screen>div>div{display:flex;flex-direction:column;gap:10px}
+.screen h2{font-size:30px;margin:0}
+.screen ol{margin:0;padding-left:24px}.screen li{margin-bottom:10px}
+.screen button{font-size:20px;text-align:center}
+.screen input{max-width:none;font-size:20px}
+#nameErr{color:#ff9b80;margin:0;min-height:22px}
+.top{display:flex;gap:8px;margin:8px 0}
+#topduel{flex:1;font:800 20px 'Baloo 2',sans-serif;text-align:center;background:var(--chili);border-color:var(--gold);color:#fff;min-height:58px}
+#help{text-align:center}
+body.playing .top{display:none}
+#result{font-size:18px;margin:4px 0 8px}#menu{margin-bottom:4px}#go{width:100%;font-size:20px;text-align:center}
+@media (max-width:899px){body:not(.playing) #msg{display:none}body:not(.playing) #menu{display:none}}
+@media (orientation:landscape) and (max-height:500px){#play>.top{grid-column:2}}
+</style>
+<script>
+const seen=()=>{try{return localStorage.getItem('tapriRules')}catch(e){return 1}};
+$('rules').hidden=!!seen();
+$('gotit').onclick=()=>{$('rules').hidden=true;try{localStorage.setItem('tapriRules','1')}catch(e){}};
+$('help').onclick=()=>{$('rules').hidden=false};
+$('topduel').onclick=()=>{
+ if($('searchBox').hidden){$('auth').hidden=false;return}
+ $('social').scrollIntoView({behavior:'smooth'});
+ const code=$('inbox').querySelector('input');(code||$('q')).focus({preventScroll:true});
+};
+setInterval(()=>{const t=$('inbox').childElementCount?'🔔 You have a challenge! Accept':'⚔️ Challenge a friend';if($('topduel').textContent!==t)$('topduel').textContent=t},500);
 </script>
 </body></html>
