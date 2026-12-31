@@ -25,7 +25,7 @@ input{font:600 15px Mukta,sans-serif;background:var(--card);color:var(--ink);bor
 #snd{padding:6px 10px}
 .duel{display:grid;grid-template-columns:1fr 1fr;gap:6px}.tag{font:600 13px Mukta;min-height:36px}
 .match #find,.match #create,.match #invite,.match #boardBox,.match #goals,.match #shop,.match #reset,.match h2,.match .tools,.match #profile,.match #account{display:none}
-#avs{display:flex;flex-wrap:wrap;gap:6px}#avs button{font-size:24px;text-align:center}#avs small{font-size:11px}
+#avs{display:flex;flex-wrap:wrap;gap:6px}#avs button{font-size:30px;text-align:center;min-width:54px}#avs button:disabled{opacity:.8}#avs small{font-size:11px}
 #reset{margin-top:20px;font-size:13px}
 </style>
 <main>
@@ -55,7 +55,7 @@ const LEVELS=[['Roadside tapri',0,2],['Wooden stall',600,3],['Chai café',3000,4
 const ITEMS={stove2:['Second stove','Cook 2 at once',200],stove3:['Third stove','Cook 3 at once',1500],kettle:['Brass kettle','Cook 30% faster',450],bench:['Benches','Customers wait longer',300],lights:['Fairy lights','Bigger tips',500],radio:['Old radio','Customers arrive faster',900]};
 const KEY='tapri1';
 const fresh=()=>({money:0,level:0,served:0,own:{},coins:100,av:'🧑‍🍳',avs:{},friends:[]});
-const AVS=[['🧑‍🍳',0],['👨🏽',0],['👩🏽',0],['🧔🏽',60],['🥷',120],['🤖',180],['🦁',250]];
+const AVS=[["🧑‍🍳",0],["👨‍🍳",0],["👩‍🍳",0],["👦🏻",0],["👧🏻",0],["👨🏼",0],["👩🏼",0],["👨🏽",0],["👩🏽",0],["👨🏿",0],["👩🏿",0],["🧔🏽",60],["👴🏻",60],["👵🏼",60],["🐶",60],["🐱",60],["🥷",120],["🐵",120],["🐼",120],["🐸",120],["🦊",120],["🤖",180],["👽",180],["👻",180],["🦸",180],["🧙",180],["🦁",250],["🐯",250],["👸",250],["🤴",250],["🦄",250],["🐲",250]];
 let match=null,rnd=Math.random;
 let S=fresh();try{S=Object.assign(S,JSON.parse(localStorage.getItem(KEY))||{})}catch(e){}
 const save=()=>{if(match)return;S.at=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
