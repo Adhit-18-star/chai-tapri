@@ -29,6 +29,7 @@ input{font:600 15px Mukta,sans-serif;background:var(--card);color:var(--ink);bor
 #reset{margin-top:20px;font-size:13px}
 </style>
 <main>
+<section id="play">
 <header><h1>Tapri Tycoon</h1><div id="money"></div></header>
 <div id="stat" style="color:var(--mute)"></div>
 <div class="tools"><label>Stall name <input id="nm" maxlength="16" autocomplete="off"></label><button id="snd" type="button">🔊 Sound on</button></div>
@@ -36,12 +37,15 @@ input{font:600 15px Mukta,sans-serif;background:var(--card);color:var(--ink);bor
 <div id="msg" role="status">Press Start, then tap the dish each customer wants.</div>
 <div id="round" style="margin-bottom:10px"><p id="result"></p><button id="go" type="button" class="can"></button></div>
 <div class="grid" id="menu"></div>
+</section>
+<section id="side">
 <div id="profile"><h2>Your avatar · <span id="coins"></span></h2><div id="avs"></div></div>
 <h2>Daily goals</h2>
 <div id="goals"></div>
 <h2>Marketplace</h2>
 <div class="grid" id="shop"></div>
 <button id="reset">Start over</button>
+</section>
 </main>
 <script>
 const FOOD={chai:['☕','Cutting chai',10,1.5,0],bun:['🍞','Bun maska',25,2.5,120],vada:['🍔','Vada pav',40,3.5,350],samosa:['🥟','Samosa plate',60,4,800],coffee:['🥤','Cold coffee',90,4.5,1800]};
@@ -545,5 +549,41 @@ U.onAuthStateChanged(auth, async user => {
 });
 setInterval(push, 10000);
 addEventListener('visibilitychange', () => { if (document.hidden) push(); });
+</script>
+<style>
+/* responsive: one screen on phones, two columns on laptops */
+button{touch-action:manipulation;-webkit-tap-highlight-color:transparent;min-height:48px}
+input{font-size:16px;min-height:44px;box-sizing:border-box}
+#play,#side{min-width:0}
+#menu{grid-template-columns:repeat(3,minmax(0,1fr))}
+#menu button{text-align:center;padding:10px 4px;min-height:68px;user-select:none;-webkit-user-select:none}
+#side #social,#side #account{padding-left:0!important;padding-right:0!important;max-width:none!important}
+h1{font-size:clamp(22px,7vw,32px)}
+@media (max-width:899px){
+ body.playing h1,body.playing .tools{display:none}
+ body.playing:not(.match) #side{display:none}
+ body.playing main{padding-bottom:12px}
+}
+@media (min-width:900px){
+ main{max-width:1120px;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:28px;align-items:start}
+ #play{position:sticky;top:12px}
+ #play canvas{max-width:calc((100vh - 340px)*4/3);min-width:0;margin:auto}
+ .duel canvas{max-width:100%!important}
+ #side>h2:first-child,#side>#profile h2{margin-top:0}
+}
+@media (orientation:landscape) and (max-height:500px){
+ main{max-width:none;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}
+ #play{display:contents}
+ #play>*{grid-column:2}
+ #play>#versus{grid-column:1;grid-row:1/span 7}
+ #side{grid-column:1/-1}
+ body.playing h1,body.playing .tools{display:none}
+ body.playing:not(.match) #side{display:none}
+}
+</style>
+<script>
+$('side').prepend($('social'),$('account'));
+let wasPlaying=false;
+setInterval(()=>{const p=running||!!match;if(p!==wasPlaying){wasPlaying=p;document.body.classList.toggle('playing',p);if(p)scrollTo(0,0);size()}},100);
 </script>
 </body></html>
