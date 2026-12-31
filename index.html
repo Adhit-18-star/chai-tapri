@@ -33,6 +33,7 @@ input{font:600 15px Mukta,sans-serif;background:var(--card);color:var(--ink);bor
 <header><h1>Tapri Tycoon</h1><div id="money"></div></header>
 <div id="stat" style="color:var(--mute)"></div>
 <div class="top"><button id="topduel" type="button">⚔️ Challenge a friend</button><button id="help" type="button">❓ How to play</button></div>
+<p id="count" hidden style="margin:0 0 8px;font-weight:600"></p>
 <div id="versus"><div><div class="tag" id="myTag" hidden></div><canvas id="c" aria-label="Your shop and waiting customers"></canvas></div><div id="opp" hidden><div class="tag" id="oppTag"></div><canvas id="c2" aria-label="Your friend's shop"></canvas></div></div>
 <div id="msg" role="status">Press Start, then tap the dish each customer wants.</div>
 <div id="round" style="margin-bottom:10px"><p id="result"></p><button id="go" type="button" class="can"></button></div>
@@ -351,6 +352,14 @@ async function showBoard() {
     rows.forEach((r, i) => { const p = document.createElement('div'), now = r.week === weekId(); p.textContent = (i + 1) + '. ' + r.av + ' ' + r.name + ' · ₹' + (now ? r.earn : 0) + ' · ' + (now ? r.wins : 0) + ' wins'; $('board').append(p); });
   } catch (e) { $('board').textContent = 'Leaderboard is not available right now.'; }
 }
+async function showCount() {
+  try {
+    const n = (await D.getCountFromServer(D.collection(db, 'board'))).data().count;
+    if (!ref) return;
+    $('count').textContent = '👥 ' + n.toLocaleString('en-IN') + (n === 1 ? ' player has joined' : ' players have joined'); $('count').hidden = false;
+  } catch (e) { $('count').hidden = true; }
+}
+setInterval(() => { if (ref && !match && !running && !document.hidden) showCount(); }, 60000);
 async function welcome(user, isNew) {
   try {
     showFind(); listen(user);
@@ -360,7 +369,7 @@ async function welcome(user, isNew) {
     invitedBy = null;
     const got = await D.getDocs(D.query(D.collection(db, 'invites'), D.where('by', '==', user.uid)));
     for (const d of got.docs) if (!d.data().claimed) { await D.updateDoc(d.ref, { claimed: true }); addFriend(d.id); S.coins += 20; soc('A friend joined: +20 coins.'); }
-    save(); drawAvatars(); await push(); await showBoard();
+    save(); drawAvatars(); await push(); await showBoard(); showCount();
     if (joinCode) { const c = joinCode; joinCode = null; await join(c); }
   } catch (e) { soc('Friend features could not load. Check the database rules.'); }
 }
@@ -547,7 +556,7 @@ U.onAuthStateChanged(auth, async user => {
   $('acct').textContent = user ? 'Log out' : 'Log in';
   $('auth').hidden = !!user;
   $('pass').value = '';
-  if (!user) { quit(); if (stopInbox) { stopInbox(); stopInbox = null; } requests = []; showFind(); $('board').textContent = 'Log in to see the leaderboard.'; who.textContent = 'Playing as guest. Log in to save online.'; mode(false); return; }
+  if (!user) { $('count').hidden = true; quit(); if (stopInbox) { stopInbox(); stopInbox = null; } requests = []; showFind(); $('board').textContent = 'Log in to see the leaderboard.'; who.textContent = 'Playing as guest. Log in to save online.'; mode(false); return; }
   try {
     const r = D.doc(db, 'players', user.uid), snap = await D.getDoc(r);
     const otherPlayer = get() && get() !== user.uid;
@@ -623,7 +632,7 @@ setInterval(()=>{const p=running||!!match;if(p!==wasPlaying){wasPlaying=p;docume
 .top{display:flex;gap:8px;margin:8px 0}
 #topduel{flex:1;font:800 20px 'Baloo 2',sans-serif;text-align:center;background:var(--chili);border-color:var(--gold);color:#fff;min-height:58px}
 #help{text-align:center}
-body.playing .top{display:none}
+body.playing .top,body.playing #count{display:none}
 #result{font-size:18px;margin:4px 0 8px}#menu{margin-bottom:4px}#go{width:100%;font-size:20px;text-align:center}
 @media (max-width:899px){body:not(.playing) #msg{display:none}body:not(.playing) #menu{display:none}}
 @media (orientation:landscape) and (max-height:500px){#play>.top{grid-column:2}}
