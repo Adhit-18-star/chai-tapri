@@ -27,6 +27,7 @@ input{font:600 15px Mukta,sans-serif;background:var(--card);color:var(--ink);bor
 .match #find,.match #create,.match #invite,.match #boardBox,.match #goals,.match #shop,.match #reset,.match h2,.match .tools,.match #profile,.match #account{display:none}
 #avs{display:flex;flex-wrap:wrap;gap:6px}#avs button{font-size:30px;text-align:center;min-width:54px}#avs button:disabled{opacity:.8}#avs small{font-size:11px}
 #reset{margin-top:20px;font-size:13px}
+#competitive{border-top:1px solid #3a3e68;padding-top:8px}#profileStats{line-height:1.8}#achievements>div{font-size:13px}
 </style>
 <main>
 <section id="play">
@@ -54,7 +55,7 @@ const FOOD={chai:['☕','Cutting chai',10,1.5,0],bun:['🍞','Bun maska',25,2.5,
 const LEVELS=[['Roadside tapri',0,2],['Wooden stall',600,3],['Chai café',3000,4],['Big food shop',10000,5]];
 const ITEMS={stove2:['Second stove','Cook 2 at once',200],stove3:['Third stove','Cook 3 at once',1500],kettle:['Brass kettle','Cook 30% faster',450],bench:['Benches','Customers wait longer',300],lights:['Fairy lights','Bigger tips',500],radio:['Old radio','Customers arrive faster',900]};
 const KEY='tapri1';
-const fresh=()=>({money:0,level:0,served:0,own:{},coins:100,av:'🧑‍🍳',avs:{},friends:[]});
+const fresh=()=>({money:0,level:0,served:0,own:{},coins:100,av:'🧑‍🍳',avs:{},friends:[],stats:{games:0,wins:0,losses:0,best:0,duels:0,duelWins:0}});
 const AVS=[["🧑‍🍳",0],["👨‍🍳",0],["👩‍🍳",0],["👦🏻",0],["👧🏻",0],["👨🏼",0],["👩🏼",0],["👨🏽",0],["👩🏽",0],["👨🏿",0],["👩🏿",0],["🧔🏽",60],["👴🏻",60],["👵🏼",60],["🐶",60],["🐱",60],["🥷",120],["🐵",120],["🐼",120],["🐸",120],["🦊",120],["🤖",180],["👽",180],["👻",180],["🦸",180],["🧙",180],["🦁",250],["🐯",250],["👸",250],["🤴",250],["🦄",250],["🐲",250]];
 let match=null,rnd=Math.random;
 let S=fresh();try{S=Object.assign(S,JSON.parse(localStorage.getItem(KEY))||{})}catch(e){}
@@ -80,7 +81,7 @@ function finish(win,why){
  running=false;guests=[];jobs=[];let m;
  if(win){const done=day();S.round=done+1;sfx.buy();m=done==10?'🏆 YOU WIN! Your tapri is now famous. You can keep playing harder days.':'✅ You won day '+done+'! Spend your money in the marketplace, then start the next day.'}
  else{sfx.angry();m='❌ You lost: '+why+' You keep your money. Buy an upgrade and try again.'}
- save();panel(m);say('');if(window.onDayEnd)window.onDayEnd();
+ save();panel(m);say('');if(window.onDayEnd)window.onDayEnd(win,sales);
 }
 const weekId=()=>Math.floor((Date.now()/864e5+3)/7);
 function week(){if(!S.week||S.week.id!==weekId())S.week={id:weekId(),earn:0,wins:0};return S.week}
@@ -231,7 +232,8 @@ build();panel();drawAvatars();size();requestAnimationFrame(loop);
   </div>
   <div class="grid"><button id="invite" type="button">💌 Invite friends<small>+20 coins when they join</small></button><button id="rematch" type="button" hidden>🔁 Rematch</button><button id="leave" type="button" hidden>Leave challenge</button></div>
   <input id="link" readonly hidden aria-label="Link to share" style="max-width:none;width:100%;box-sizing:border-box;margin-top:8px">
-  <div id="boardBox"><h2>Global leaderboard</h2><div id="board">Log in to see the leaderboard.</div></div>
+  <div id="boardBox"><h2>🌍 Global leaderboard</h2><p id="seasonLabel" style="color:var(--mute);margin:0 0 8px">Weekly season</p><div id="board">Log in to see the leaderboard.</div></div>
+  <div id="competitive" style="margin-top:16px"><h2>🏅 Player profile</h2><div id="profileStats" style="color:var(--mute)">Log in to view your player profile.</div><h2>🎖️ Achievements & rewards</h2><div id="achievements" class="grid"></div><h2>🏆 Weekly tournament</h2><p id="tournamentInfo" style="color:var(--mute);margin:0 0 8px">Join the weekly cup.</p><button id="tournamentJoin" type="button" class="can">Join this week's tournament</button></div>
 </div>
 <div id="nameScreen" class="screen" hidden><div id="nameBox">
   <h2>Choose your username</h2>
@@ -278,6 +280,11 @@ let ref = null, sent = '', signup = false, newName = '';
 const get = () => { try { return localStorage.getItem(OWNER) } catch (e) { return null } };
 const setOwner = id => { try { id ? localStorage.setItem(OWNER, id) : localStorage.removeItem(OWNER) } catch (e) {} };
 const ahead = (a, b) => (a.resets || 0) - (b.resets || 0) || a.served - b.served;
+function stats(){S.stats=Object.assign({games:0,wins:0,losses:0,best:0,duels:0,duelWins:0},S.stats||{});return S.stats;}
+const seasonName=()=> 'Season '+new Date().getFullYear()+' · Week '+(Math.floor((Date.now()-Date.UTC(new Date().getUTCFullYear(),0,1))/604800000)+1);
+function drawProfile(){if(!ref)return;const z=stats();$('profileStats').textContent='@'+(S.uname||'username not set')+' · '+S.av+' · '+z.games+' games · '+z.wins+' wins · '+z.losses+' losses · Best ₹'+z.best+' · '+z.duelWins+'/'+z.duels+' duel wins · 🪙 '+S.coins+' coins';const items=[['First shift',z.games>=1,'Play your first game · +20 coins'],['Rising tycoon',S.served>=50,'Serve 50 customers · +30 coins'],['Top earner',z.best>=1000,'Earn ₹1,000 in one game · +50 coins'],['Duel winner',z.duelWins>=1,'Win a live duel · +50 coins'],['Champion',z.wins>=10,'Win 10 games · +100 coins']];$('achievements').textContent='';items.forEach(([n,on,d])=>{const el=document.createElement('div');el.style.cssText='background:var(--card);border:1px solid #3a3e68;border-radius:10px;padding:9px';el.textContent=(on?'🏅 ':'🔒 ')+n+' · '+d;$('achievements').append(el)});}
+function awardAchievements(){const z=stats();S.achievements=S.achievements||{};const checks=[['first',z.games>=1,20],['served50',S.served>=50,30],['earner',z.best>=1000,50],['duel',z.duelWins>=1,50],['champion',z.wins>=10,100]];let earned=0;for(const [id,ok,reward] of checks)if(ok&&!S.achievements[id]){S.achievements[id]=1;S.coins+=reward;earned+=reward;}if(earned)soc('Achievement rewards claimed automatically: +'+earned+' coins!');drawAvatars();drawProfile();}
+window.onDayEnd=(won,earned)=>{const z=stats();z.games++;z.best=Math.max(z.best,earned||0);if(won)z.wins++;else z.losses++;awardAchievements();push();showBoard();};
 const use = data => { quit(); S = Object.assign(fresh(), data); running = false; guests = []; jobs = []; $('nm').value = S.name || 'Chai Junction'; save(); build(); panel(); drawAvatars(); };
 async function push() {
   if (match) return true;
@@ -340,18 +347,21 @@ function share(query, message) {
 }
 async function postScore() {
   const w = week();
-  await D.setDoc(D.doc(db, 'board', me().uid), { name: S.player, av: S.av, week: w.id, earn: w.earn, wins: w.wins });
+  await D.setDoc(D.doc(db, 'board', me().uid), { name: S.uname || ('player_'+me().uid.slice(0,5)), av: S.av, week: w.id, earn: w.earn, wins: w.wins });
 }
 async function showBoard() {
   if (!ref || match) return;
   try {
     await postScore();
     const snap = await D.getDocs(D.collection(db, 'board'));
-    const rows = snap.docs.map(d => d.data());
-    rows.sort((a, b) => (b.week === weekId() ? b.earn : 0) - (a.week === weekId() ? a.earn : 0));
+    const rows = snap.docs.map(d => d.data()).filter(r => r && r.name);
+    rows.sort((a, b) => ((b.week === weekId() ? Number(b.earn)||0 : 0) - (a.week === weekId() ? Number(a.earn)||0 : 0)) || ((b.week === weekId() ? Number(b.wins)||0 : 0) - (a.week === weekId() ? Number(a.wins)||0 : 0)));
+    $('seasonLabel').textContent=seasonName()+' · Global top '+rows.length;
     $('board').textContent = '';
-    rows.forEach((r, i) => { const p = document.createElement('div'), now = r.week === weekId(); p.textContent = (i + 1) + '. ' + r.av + ' ' + r.name + ' · ₹' + (now ? r.earn : 0) + ' · ' + (now ? r.wins : 0) + ' wins'; $('board').append(p); });
-  } catch (e) { $('board').textContent = 'Leaderboard is not available right now.'; }
+    if(!rows.length){$('board').textContent='No ranked players yet. Play a game to appear here.';return;}
+    rows.forEach((r, i) => { const p = document.createElement('div'), now = r.week === weekId(); p.style.cssText='padding:7px 4px;border-bottom:1px solid #3a3e68'; p.textContent = (i + 1) + '. ' + (r.av||'☕') + ' @' + (r.name||'Player') + ' · ₹' + (now ? Number(r.earn)||0 : 0) + ' · ' + (now ? Number(r.wins)||0 : 0) + ' wins'; $('board').append(p); });
+    drawProfile(); await refreshTournament();
+  } catch (e) { $('board').textContent = 'Global leaderboard is not available. Check Firestore read rules for the board collection.'; }
 }
 async function showCount() {
   try {
@@ -360,6 +370,9 @@ async function showCount() {
     $('count').textContent = '👥 ' + n.toLocaleString('en-IN') + (n === 1 ? ' player has joined' : ' players have joined'); $('count').hidden = false;
   } catch (e) { $('count').hidden = true; }
 }
+const tournamentId=()=>String(weekId());
+async function refreshTournament(){if(!ref)return;try{const snap=await D.getDocs(D.collection(db,'tournamentEntries'));const entries=snap.docs.map(d=>d.data()).filter(v=>v.season===tournamentId());const joined=entries.some(v=>v.uid===me().uid);$('tournamentInfo').textContent=seasonName()+' · '+entries.length+' registered players · '+(joined?'You are registered.':'Registration is open.');$('tournamentJoin').textContent=joined?'Leave tournament':"Join this week's tournament";}catch(e){$('tournamentInfo').textContent='Tournament data unavailable. Check Firestore rules.';}}
+$('tournamentJoin').onclick=async()=>{if(needLogin())return;try{const r=D.doc(db,'tournamentEntries',me().uid),snap=await D.getDoc(r);if(snap.exists()&&snap.data().season===tournamentId()){await D.deleteDoc(r);soc('You left the weekly tournament.');}else{await D.setDoc(r,{uid:me().uid,name:S.uname||S.player||'Player',av:S.av,season:tournamentId(),joinedAt:Date.now()});soc('Registered for the weekly tournament!');}await refreshTournament();}catch(e){soc('Tournament registration failed. Check Firestore rules.');}};
 setInterval(() => { if (ref && !match && !running && !document.hidden) showCount(); }, 60000);
 async function welcome(user, isNew) {
   try {
@@ -370,7 +383,7 @@ async function welcome(user, isNew) {
     invitedBy = null;
     const got = await D.getDocs(D.query(D.collection(db, 'invites'), D.where('by', '==', user.uid)));
     for (const d of got.docs) if (!d.data().claimed) { await D.updateDoc(d.ref, { claimed: true }); addFriend(d.id); S.coins += 20; soc('A friend joined: +20 coins.'); }
-    save(); drawAvatars(); await push(); await showBoard(); showCount();
+    save(); drawAvatars(); await push(); await showBoard(); drawProfile(); await refreshTournament(); showCount();
     if (joinCode) { const c = joinCode; joinCode = null; await join(c); }
   } catch (e) { soc('Friend features could not load. Check the database rules.'); }
 }
@@ -393,7 +406,7 @@ $('saveName').onclick = async () => {
     const r = D.doc(db, 'usernames', name), old = await D.getDoc(r);
     if (old.exists() && old.data().uid !== me().uid) return bad('That username is taken. Try another.');
     await D.setDoc(r, { uid: me().uid, name, av: S.av });
-    S.uname = name; save(); push(); showFind(); soc('Username saved.');
+    S.uname = name; save(); push(); showFind(); drawProfile(); soc('Username saved.');
   } catch (e) { bad('Could not save it. Check your internet and try again.'); $('skipName').hidden = false; }
 };
 $('skipName').onclick = () => { $('nameScreen').hidden = true; };
@@ -515,10 +528,11 @@ function result() {
   const diff = left ? 1 : mine.money - them.money || mine.lives - them.lives;
   const score = '₹' + mine.money + ' against ₹' + (them ? them.money : 0);
   const home = end();
-  if (diff > 0) { home.coins += 50; const w = week(); w.wins++; sfx.buy(); }
-  else if (diff === 0) home.coins += 20;
+  const z=stats();z.duels++;z.best=Math.max(z.best,mine.money);
+  if (diff > 0) { home.coins += 50; const w = week(); w.wins++; z.duelWins++; z.wins++; sfx.buy(); }
+  else if (diff === 0) home.coins += 20; else z.losses++;
   soc((left ? '🏆 Your friend left. You win 50 coins.' : diff > 0 ? '🏆 You won 50 coins!' : diff < 0 ? '😓 You lost this one.' : '🤝 A tie. Your 20 coins are back.') + ' ' + score + '.');
-  save(); push(); drawAvatars(); showBoard();
+  awardAchievements(); save(); push(); drawAvatars(); showBoard(); drawProfile();
   room.over = true; $('rematch').hidden = false; $('rematch').textContent = '🔁 Rematch';
 }
 function end() {
