@@ -85,7 +85,19 @@ function finish(win,why){
 }
 const weekId=()=>Math.floor((Date.now()/864e5+3)/7);
 function week(){if(!S.week||S.week.id!==weekId())S.week={id:weekId(),earn:0,wins:0};return S.week}
-function drawAvatars(){$('coins').textContent='🪙 '+S.coins+' coins';$('avs').innerHTML='';AVS.forEach(([a,c])=>{const own=!c||S.avs[a],b=document.createElement('button');b.type='button';b.innerHTML=a+'<small>'+(S.av==a?'Using':own?'Use':'🪙 '+c)+'</small>';if(S.av==a)b.className='can';b.disabled=!own&&S.coins<c;b.onclick=()=>{if(!own){S.coins-=c;S.avs[a]=1;sfx.buy()}S.av=a;save();drawAvatars()};$('avs').append(b)})}
+function drawAvatars(){
+ $('coins').textContent='🪙 '+S.coins+' coins';
+ $('avs').innerHTML='';
+ AVS.forEach(([a,c],i)=>{
+  const own=!c||S.avs[a],b=document.createElement('button');
+  b.type='button';b.className='avatar-card'+(S.av===a?' selected':'')+(!own?' locked':'');
+  b.setAttribute('aria-label',a+' '+(S.av===a?'currently selected':own?'select avatar':'unlock for '+c+' coins'));
+  b.innerHTML='<span class="avatar-art">'+a+'</span><span class="avatar-name">'+(S.av===a?'EQUIPPED':own?'SELECT':'LOCKED')+'</span><span class="avatar-price">'+(own?'READY':'🪙 '+c)+'</span>';
+  b.disabled=!own&&S.coins<c;
+  b.onclick=()=>{if(!own){S.coins-=c;S.avs[a]=1;sfx.buy()}S.av=a;save();drawAvatars()};
+  $('avs').append(b);
+ });
+}
 function cook(k){
  if(!running)return say('Press Start first.');
  if(jobs.length>=stoves())return sfx.no(),say('All stoves are busy.');
@@ -109,7 +121,15 @@ function mk(box,html,fn){const b=document.createElement('button');b.innerHTML=ht
 function build(){
  $('menu').innerHTML='';$('shop').innerHTML='';btns.length=0;
  menu().forEach(k=>{const f=FOOD[k];btns.push({k,el:mk('menu',f[0]+' '+f[1]+'<small>₹'+f[2]+'</small>',()=>cook(k))})});
- const add=(id,n,d,c)=>btns.push({id,c,el:mk('shop',n+'<small>'+d+' · ₹'+c.toLocaleString('en-IN')+'</small>',()=>buy(id))});
+ const add=(id,n,d,c)=>{
+  const levelItem=id==='level';
+  const icon=levelItem?'🏗️':(FOOD[id]?FOOD[id][0]:(id==='stove2'||id==='stove3'?'🔥':id==='kettle'?'🫖':id==='bench'?'🪑':id==='lights'?'✨':id==='radio'?'📻':'🛍️'));
+  const el=mk('shop','<span class="market-icon">'+icon+'</span><span class="market-copy"><strong>'+n+'</strong><small>'+d+'</small><span class="market-price">₹'+c.toLocaleString('en-IN')+'</span></span>',()=>buy(id));
+  el.classList.add('market-card');
+  el.dataset.item=id;
+  if(levelItem)el.classList.add('shop-upgrade');
+  btns.push({id,c,el});
+};
  const n=LEVELS[S.level+1];if(n)add('level','🏠 '+n[0],'Upgrade shop',n[1]);
  for(const k in FOOD)if(FOOD[k][4]&&!S.own[k])add(k,FOOD[k][0]+' '+FOOD[k][1],'Sells for ₹'+FOOD[k][2],FOOD[k][4]);
  for(const k in ITEMS)if(!S.own[k]&&!(k=='stove3'&&!S.own.stove2))add(k,ITEMS[k][0],ITEMS[k][1],ITEMS[k][2]);
@@ -138,19 +158,37 @@ const text=(s,a,b,sz,c='#fdf1dc')=>{x.fillStyle=c;x.font='800 '+sz+'px "Baloo 2"
 const line=(a,b,c,d,col,w)=>{x.strokeStyle=col;x.lineWidth=w;x.lineCap='round';x.beginPath();x.moveTo(a,b);x.lineTo(c,d);x.stroke()};
 function person(a,b,shirt,skin,hair,apron){
  const bob=Math.sin(t*2.5+a)*1.2;
- x.fillStyle='rgba(0,0,0,.35)';x.beginPath();x.ellipse(a,b+55,21,5,0,0,7);x.fill();
- box(a-10,b+30,9,23,grad(b+30,b+53,'#3b4266','#20233a'),3);box(a+1,b+30,9,23,grad(b+30,b+53,'#3b4266','#20233a'),3);
- box(a-12,b+51,12,5,'#171317',3);box(a+1,b+51,12,5,'#171317',3);
+ x.fillStyle='rgba(0,0,0,.28)';x.beginPath();x.ellipse(a,b+55,21,5,0,0,7);x.fill();
+ // shoes and legs
+ box(a-10,b+30,9,23,grad(b+30,b+53,'#46506d','#20233a'),3);
+ box(a+1,b+30,9,23,grad(b+30,b+53,'#46506d','#20233a'),3);
+ box(a-13,b+51,14,6,'#171923',3);box(a+1,b+51,14,6,'#171923',3);
  b+=bob;
- line(a-13,b+6,a-19,b+27,shirt,7);line(a+13,b+6,a+19,b+27,shirt,7);dot(a-19,b+29,3.5,skin);dot(a+19,b+29,3.5,skin);
- box(a-15,b,30,35,grad(b,b+38,shirt,'#3b2a3a'),10);box(a+5,b+3,8,29,'rgba(0,0,0,.14)',5);
- if(apron){box(a-9,b+12,18,24,'#f1e4c8',4);line(a-7,b+12,a-5,b+2,'#f1e4c8',2);line(a+7,b+12,a+5,b+2,'#f1e4c8',2)}
- box(a-4,b-4,8,7,skin);
- const g=x.createRadialGradient(a-4,b-17,2,a,b-12,14);g.addColorStop(0,'#ffe0bd');g.addColorStop(.35,skin);g.addColorStop(1,skin);dot(a,b-12,12,g);
- dot(a-12,b-11,2.5,skin);dot(a+12,b-11,2.5,skin);
- x.fillStyle=hair;x.beginPath();x.arc(a,b-14,12.8,Math.PI*.95,Math.PI*2.05);x.quadraticCurveTo(a+2,b-19,a-12,b-13);x.fill();
- dot(a-4,b-12,1.6,'#1b1210');dot(a+4,b-12,1.6,'#1b1210');
- x.strokeStyle='#5a2a20';x.lineWidth=1.3;x.beginPath();x.arc(a,b-9,4,.2*Math.PI,.8*Math.PI);x.stroke();
+ // arms, hands and outfit
+ line(a-13,b+7,a-20,b+27,shirt,7);line(a+13,b+7,a+20,b+27,shirt,7);
+ dot(a-20,b+28,4,skin);dot(a+20,b+28,4,skin);
+ box(a-15,b,30,35,grad(b,b+38,shirt,'#29243b'),9);
+ box(a-12,b+3,24,3,'rgba(255,255,255,.16)',2);
+ if(apron){
+  box(a-10,b+12,20,23,'#f4e5c8',4);
+  box(a-7,b+17,14,2,'#b47b4d',1);
+  line(a-7,b+12,a-5,b+2,'#f4e5c8',2);line(a+7,b+12,a+5,b+2,'#f4e5c8',2);
+ }else{
+  // small outfit detail so customers don't all look identical
+  box(a-2,b+7,4,13,'rgba(255,255,255,.18)',2);
+ }
+ box(a-4,b-5,8,8,skin);
+ // ears and softly shaded face
+ const face=x.createRadialGradient(a-4,b-17,2,a,b-12,15);
+ face.addColorStop(0,'#ffe4c9');face.addColorStop(.45,skin);face.addColorStop(1,skin);
+ dot(a,b-12,12,face);dot(a-12,b-12,2.5,skin);dot(a+12,b-12,2.5,skin);
+ // hair silhouette and fringe
+ x.fillStyle=hair;x.beginPath();x.arc(a,b-15,13,Math.PI*.92,Math.PI*2.08);x.quadraticCurveTo(a+8,b-23,a+8,b-12);x.quadraticCurveTo(a,b-17,a-10,b-11);x.fill();
+ dot(a-4,b-12,1.5,'#211713');dot(a+4,b-12,1.5,'#211713');
+ line(a-3,b-6,a+3,b-6,'#8b4b3e',1);
+ // subtle collar and accessory
+ line(a-7,b+1,a,b+7,'rgba(255,255,255,.55)',1.5);line(a+7,b+1,a,b+7,'rgba(255,255,255,.55)',1.5);
+ if(!apron && Math.abs(a|0)%3===0)dot(a+10,b-19,3,'#e9bd55');
 }
 function scene(){
  const L=S.level;
@@ -182,6 +220,34 @@ function scene(){
  const n=Math.round(w/22),sw=(w+28)/n;
  for(let i=0;i<n;i++){const c=i%2?'#f6e7c8':['#4f7f6a','#d1603d','#c73e3a','#b8323f'][L];box(l-14+i*sw,top+22,sw+.5,20,c,0);dot(l-14+i*sw+sw/2,top+42,sw/2,c)}
  box(200-70,top,140,23,'#1f1a2e',6);text((S.name||'CHAI JUNCTION').toUpperCase(),200,top+12,13,'#ffcf5c');
+ // Each business tier gets a visibly different storefront identity.
+ if(L===0){
+  box(l+8,top+48,34,30,'#47302a',3);box(l+11,top+51,28,24,'#e6a75d',2);
+  text('☕',l+25,top+63,15,'#fff');
+  box(l+w-43,top+49,34,27,'#34252a',2);text('CHAI',l+w-26,top+62,8,'#ffe0a0');
+ }else if(L===1){
+  box(l+8,top+48,42,47,'#382b2b',3);box(l+12,top+52,34,39,'#e7bd78',2);
+  text('☕',l+29,top+71,19,'#fff');
+  box(l+w-50,top+48,42,47,'#382b2b',3);box(l+w-46,top+52,34,39,'#b8d6d0',2);
+  line(l+w-29,top+52,l+w-29,top+91,'#6c4c37',2);
+  box(l+4,top+5,w-8,5,'#d7a15b',2);
+ }else if(L===2){
+  // Cafe glass frontage, glowing window frames and hanging sign.
+  box(l+8,top+42,w-16,61,'#392c39',4);box(l+12,top+46,w-24,53,'#8bc1bd',2);
+  box(l+14,top+48,(w-28)/2-2,49,'rgba(30,57,69,.55)',1);
+  box(200+2,top+48,(w-28)/2-16,49,'rgba(30,57,69,.55)',1);
+  line(200,top+47,200,top+98,'#f6d59b',3);
+  box(l+20,top+108,w-40,5,'#f5c66e',2);
+  text('CAFE',200,top+119,12,'#ffe7b0');
+ }else{
+  // Large restaurant frontage with lit windows, entrance and marquee.
+  box(l+8,top+40,w-16,72,'#30263b',5);
+  box(l+13,top+45,57,59,'#7db5b0',3);box(l+w-70,top+45,57,59,'#7db5b0',3);
+  line(l+41,top+45,l+41,top+104,'#f6d99f',3);line(l+w-41,top+45,l+w-41,top+104,'#f6d99f',3);
+  box(177,top+45,46,67,'#4b3035',4);box(182,top+50,36,62,'#b47b52',3);
+  box(188,top+57,24,55,'#342a39',2);dot(208,top+86,2,'#ffd36b');
+  box(200-68,top+5,136,22,'#f0b84f',4);text('TAPRI TYCOON',200,top+16,12,'#432537');
+ }
 [l+4,l+w-4].forEach(a=>{const sw=Math.sin(t*1.5+a)*2;line(a,top+42,a+sw,top+66,'#201510',1.5);glow(a+sw,top+73,24,'rgba(255,190,80,.6)');box(a+sw-5,top+66,10,14,'#ffd36b',5)});
  glow(200,110,110,'rgba(255,190,90,.35)');
  // kettle and steam
@@ -664,4 +730,70 @@ $('topduel').onclick=()=>{
 };
 setInterval(()=>{const t=$('inbox').childElementCount?'🔔 You have a challenge! Accept':'⚔️ Challenge a friend';if($('topduel').textContent!==t)$('topduel').textContent=t},500);
 </script>
+
+<style>
+/* Premium marketplace and avatar wardrobe */
+#profile{
+  margin:14px 0 20px;padding:14px;
+  border:1px solid rgba(255,190,91,.28);border-radius:18px;
+  background:linear-gradient(145deg,rgba(70,45,67,.72),rgba(28,31,58,.96));
+  box-shadow:0 12px 28px rgba(0,0,0,.18),inset 0 1px rgba(255,255,255,.07)
+}
+#profile h2{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 12px;color:#ffe2a6}
+#coins{font:800 13px Mukta,sans-serif;color:#ffcf65;background:#3a2c39;border:1px solid #8a6548;border-radius:999px;padding:4px 10px}
+#avs{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px}
+#avs .avatar-card{
+ min-width:0;min-height:100px;padding:8px 4px 7px;text-align:center;
+ display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+ background:linear-gradient(160deg,#333452,#20233d);border:1px solid #4b5077;border-radius:14px;
+ box-shadow:inset 0 1px rgba(255,255,255,.07);transition:transform .16s,border-color .16s,background .16s
+}
+#avs .avatar-card:active{transform:scale(.96)}
+#avs .avatar-card.selected{border:2px solid #ffca62;background:linear-gradient(160deg,#57402f,#302b45);box-shadow:0 0 0 2px rgba(255,198,91,.12),0 5px 16px rgba(0,0,0,.2)}
+#avs .avatar-art{font-size:34px;line-height:1.15;filter:drop-shadow(0 3px 3px rgba(0,0,0,.25))}
+#avs .avatar-name{font:800 9px Mukta,sans-serif;letter-spacing:.8px;color:#f5d49a}
+#avs .avatar-price{font:600 10px Mukta,sans-serif;color:#bfc2d7}
+#avs .avatar-card.locked{background:linear-gradient(160deg,#292b43,#1c2036)}
+#avs .avatar-card:disabled{opacity:.55}
+#side>h2:not(:first-child){margin-top:22px;margin-bottom:10px}
+#shop{grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:10px}
+#shop .market-card{
+ min-height:118px;padding:12px;text-align:left;display:flex;align-items:flex-start;gap:10px;
+ border:1px solid #515174;border-radius:15px;
+ background:linear-gradient(145deg,#30314f 0%,#20243d 58%,#28233c 100%);
+ box-shadow:0 7px 18px rgba(0,0,0,.16),inset 0 1px rgba(255,255,255,.07);
+ transition:transform .16s,border-color .16s,box-shadow .16s
+}
+#shop .market-card:active{transform:translateY(1px) scale(.985)}
+#shop .market-card:not(:disabled):hover{border-color:#d99b58;box-shadow:0 8px 22px rgba(0,0,0,.24),0 0 0 1px rgba(255,190,91,.12)}
+#shop .market-icon{
+ flex:0 0 42px;height:42px;display:grid;place-items:center;border-radius:12px;
+ font-size:25px;background:linear-gradient(145deg,#57413d,#34304b);
+ border:1px solid rgba(255,211,137,.28);box-shadow:inset 0 1px rgba(255,255,255,.12)
+}
+#shop .market-copy{display:flex;min-width:0;flex:1;flex-direction:column;gap:3px}
+#shop .market-copy strong{font:800 14px/1.2 'Baloo 2',sans-serif;color:#fff0d5}
+#shop .market-copy small{font:400 12px/1.25 Mukta,sans-serif;color:#c2bfd2}
+#shop .market-price{align-self:flex-start;margin-top:4px;padding:2px 8px;border-radius:999px;background:#49352f;border:1px solid #8d6345;color:#ffd47b;font:800 12px Mukta,sans-serif}
+#shop .shop-upgrade{
+ grid-column:1/-1;min-height:104px;align-items:center;
+ border:1px solid #d39a54;
+ background:linear-gradient(110deg,#65422f 0%,#42324a 48%,#29324b 100%);
+ box-shadow:0 9px 24px rgba(0,0,0,.22),inset 0 1px rgba(255,255,255,.12)
+}
+#shop .shop-upgrade .market-icon{width:52px;height:52px;flex-basis:52px;font-size:30px;background:linear-gradient(145deg,#8a5734,#49354b)}
+#shop .shop-upgrade .market-copy strong{font-size:17px;color:#ffe1a2}
+#shop .shop-upgrade .market-price{font-size:13px}
+#shop .market-card:disabled{opacity:.5;filter:saturate(.65)}
+#shop .market-card .bar{height:3px;background:linear-gradient(90deg,#f8d47a,#e98c55)}
+#goals>div{padding:7px 10px;margin:5px 0;border:1px solid #3a3e68;border-radius:10px;background:linear-gradient(90deg,rgba(95,208,165,.08),rgba(34,37,67,.65))}
+#versus canvas{box-shadow:0 10px 25px rgba(0,0,0,.2),0 0 0 1px rgba(255,214,160,.08)}
+@media(max-width:420px){
+ #shop{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #shop .market-card{padding:10px;gap:8px}
+ #shop .market-icon{flex-basis:36px;width:36px;height:36px;font-size:22px}
+ #avs{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+</style>
+
 </body></html>
