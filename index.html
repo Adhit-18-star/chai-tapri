@@ -231,7 +231,7 @@ build();panel();drawAvatars();size();requestAnimationFrame(loop);
   </div>
   <div class="grid"><button id="invite" type="button">💌 Invite friends<small>+20 coins when they join</small></button><button id="rematch" type="button" hidden>🔁 Rematch</button><button id="leave" type="button" hidden>Leave challenge</button></div>
   <input id="link" readonly hidden aria-label="Link to share" style="max-width:none;width:100%;box-sizing:border-box;margin-top:8px">
-  <div id="boardBox"><h2>This week among friends</h2><div id="board">Log in to see the leaderboard.</div></div>
+  <div id="boardBox"><h2>Global leaderboard</h2><div id="board">Log in to see the leaderboard.</div></div>
 </div>
 <div id="nameScreen" class="screen" hidden><div id="nameBox">
   <h2>Choose your username</h2>
@@ -346,7 +346,8 @@ async function showBoard() {
   if (!ref || match) return;
   try {
     await postScore();
-    const rows = (await Promise.all([me().uid, ...S.friends.slice(0, 30)].map(id => D.getDoc(D.doc(db, 'board', id))))).filter(d => d.exists()).map(d => d.data());
+    const snap = await D.getDocs(D.collection(db, 'board'));
+    const rows = snap.docs.map(d => d.data());
     rows.sort((a, b) => (b.week === weekId() ? b.earn : 0) - (a.week === weekId() ? a.earn : 0));
     $('board').textContent = '';
     rows.forEach((r, i) => { const p = document.createElement('div'), now = r.week === weekId(); p.textContent = (i + 1) + '. ' + r.av + ' ' + r.name + ' · ₹' + (now ? r.earn : 0) + ' · ' + (now ? r.wins : 0) + ' wins'; $('board').append(p); });
